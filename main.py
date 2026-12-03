@@ -16,7 +16,7 @@ from typing import List, Optional, Dict, Any
 import pandas as pd
 import sqlalchemy
 import uvicorn
-from fastapi import FastAPI, Request, Form
+from fastapi import Depends, FastAPI, Request, Form
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi import File, UploadFile, HTTPException
 from fastapi.staticfiles import StaticFiles
@@ -36,12 +36,15 @@ from utils.image_ingest import ingest_uploaded_images
 from utils.column_ddl import build_column_comment_sql, build_table_comment_sql
 from utils.sql_safety import quote_ident as _sql_quote_ident
 from utils.auth import (
+    Principal,
     allow_guest,
     authenticate,
     auth_enabled,
     bearer_token,
+    get_optional_user,
     is_edit_path,
     is_login_gated_path,
+    require_user,
 )
 from utils.request_context import set_current_uid
 
@@ -60,7 +63,7 @@ from data_access.session_log import record_session_operation, create_session_log
 from data_access.observe_log import (
     create_observe_log_tables,
     list_sessions, reconstruct_conversation_history,
-    delete_session, restore_session
+    delete_session, restore_session, get_session_owner
 )
 from utils.perf_log import perf_api, perf_context
 from data_access.report_log import create_report_log_table, get_generated_files, get_generated_file_counts
@@ -576,9 +579,21 @@ async def get_models():
     })
 
 
+def _history_owner(principal: Principal):
+    """Session ownership filter: None for admin (all); else the caller's uid.
+
+    Guests never reach these endpoints because ``require_user`` rejects them
+    (401), so history is invisible to anonymous visitors.
+    """
+    return None if principal.is_admin else principal.uid
+
+
 @app.get("/api/sessions/")
-def get_sessions(request: Request, limit: int = 50, include_deleted: bool = False):
-    sessions = list_sessions(limit, include_deleted=include_deleted)
+def get_sessions(request: Request, limit: int = 50, include_deleted: bool = False,
+                 principal: Principal = Depends(require_user)):
+    sessions = list_sessions(
+        limit, include_deleted=include_deleted, owner_uid=_history_owner(principal)
+    )
     session_ids = [s.get("session_id") for s in sessions]
     counts = get_generated_file_counts(session_ids)
     token_totals = get_session_token_totals(session_ids)
@@ -595,18 +610,21 @@ def get_sessions(request: Request, limit: int = 50, include_deleted: bool = Fals
 
 @app.get("/api/web-access-logs/")
 def get_web_access_logs(request: Request, limit: int = 100,
-                        access_type: str = "", session_id: str = ""):
+                        access_type: str = "", session_id: str = "",
+                        principal: Principal = Depends(require_user)):
     logs = list_web_access_logs(
         limit,
         access_type=access_type or None,
         session_id=session_id or None,
+        owner_uid=_history_owner(principal),
     )
     return JSONResponse(content={"logs": logs})
 
 
 @app.get("/api/web-access-log/{log_id}")
-def get_web_access_log_detail(log_id: int):
-    log = get_web_access_log(log_id)
+def get_web_access_log_detail(log_id: int,
+                              principal: Principal = Depends(require_user)):
+    log = get_web_access_log(log_id, owner_uid=_history_owner(principal))
     if log is None:
         raise HTTPException(status_code=404, detail="Web access log not found")
     return JSONResponse(content={"log": log})
@@ -865,8 +883,11 @@ async def update_column_comment(table_name: str, column_name: str, entry: Commen
 
 
 @app.get("/api/session/{session_id}/history")
-def get_session_history(request: Request, session_id: str):
-    result = reconstruct_conversation_history(session_id)
+def get_session_history(request: Request, session_id: str,
+                        principal: Principal = Depends(require_user)):
+    result = reconstruct_conversation_history(
+        session_id, owner_uid=_history_owner(principal)
+    )
     if result is None:
         return JSONResponse(
             status_code=404,
@@ -876,14 +897,27 @@ def get_session_history(request: Request, session_id: str):
 
 
 @app.get("/api/session/{session_id}/generated-files")
-def get_session_generated_files(request: Request, session_id: str):
+def get_session_generated_files(request: Request, session_id: str,
+                                principal: Optional[Principal] = Depends(get_optional_user)):
+    # This is a chat-support endpoint (lists files for the CURRENT session), so
+    # guests must reach it for their own (uid-less) session. Ownership is still
+    # enforced: an authenticated user may only read their own session, an admin
+    # may read any, and a guest only sessions that have no owner.
+    if principal is None or not principal.is_admin:
+        exists, owner = get_session_owner(session_id)
+        if not exists:
+            return JSONResponse(status_code=404, content={"error": "Session not found"})
+        allowed = owner is None if principal is None else owner == principal.uid
+        if not allowed:
+            return JSONResponse(status_code=404, content={"error": "Session not found"})
     files = get_generated_files(session_id)
     return JSONResponse(content={"files": files})
 
 
 @app.delete("/api/session/{session_id}")
-def remove_session(request: Request, session_id: str):
-    if not delete_session(session_id):
+def remove_session(request: Request, session_id: str,
+                   principal: Principal = Depends(require_user)):
+    if not delete_session(session_id, owner_uid=_history_owner(principal)):
         return JSONResponse(
             status_code=404,
             content={"error": "Session not found"}
@@ -892,8 +926,9 @@ def remove_session(request: Request, session_id: str):
 
 
 @app.post("/api/session/{session_id}/restore")
-def restore_deleted_session(request: Request, session_id: str):
-    if not restore_session(session_id):
+def restore_deleted_session(request: Request, session_id: str,
+                            principal: Principal = Depends(require_user)):
+    if not restore_session(session_id, owner_uid=_history_owner(principal)):
         return JSONResponse(
             status_code=404,
             content={"error": "Session not found"}

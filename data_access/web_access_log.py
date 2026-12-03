@@ -80,11 +80,12 @@ def _serialize_row(row_dict):
     }
 
 
-def list_web_access_logs(limit=100, access_type=None, session_id=None):
+def list_web_access_logs(limit=100, access_type=None, session_id=None, owner_uid=None):
     """List web_search / fetch_webpage records, newest first.
 
     The heavy ``result`` column is intentionally excluded; fetch a single
     record with :func:`get_web_access_log` when the full payload is needed.
+    ``owner_uid`` (non-None) restricts to one user's records (None = all, admin).
     """
     if sys_engine is None:
         return []
@@ -105,6 +106,8 @@ def list_web_access_logs(limit=100, access_type=None, session_id=None):
                 query = query.where(web_access_log.c.access_type == access_type)
             if session_id:
                 query = query.where(web_access_log.c.session_id == session_id)
+            if owner_uid is not None:
+                query = query.where(web_access_log.c.uid == owner_uid)
             result = conn.execute(
                 query.order_by(desc(web_access_log.c.created_at)).limit(limit)
             ).fetchall()
@@ -114,15 +117,19 @@ def list_web_access_logs(limit=100, access_type=None, session_id=None):
         return []
 
 
-def get_web_access_log(log_id):
-    """Return one full web access record (including ``result``) or ``None``."""
+def get_web_access_log(log_id, owner_uid=None):
+    """Return one full web access record (including ``result``) or ``None``.
+
+    ``owner_uid`` (non-None) requires the record to belong to that user.
+    """
     if sys_engine is None:
         return None
     try:
         with sys_engine.connect() as conn:
-            row = conn.execute(
-                select(web_access_log).where(web_access_log.c.id == log_id)
-            ).fetchone()
+            stmt = select(web_access_log).where(web_access_log.c.id == log_id)
+            if owner_uid is not None:
+                stmt = stmt.where(web_access_log.c.uid == owner_uid)
+            row = conn.execute(stmt).fetchone()
             if row is None:
                 return None
             return _serialize_row(dict(row._mapping))

@@ -178,7 +178,8 @@ def _serialize_row(row_dict):
     }
 
 
-def list_sessions(limit=50, include_deleted=False):
+def list_sessions(limit=50, include_deleted=False, owner_uid=None):
+    """List sessions. ``owner_uid`` restricts to one owner (None = all, admin)."""
     try:
         with sys_engine.connect() as conn:
             query = select(
@@ -190,6 +191,8 @@ def list_sessions(limit=50, include_deleted=False):
                 observe_session_log.c.created_at,
                 observe_session_log.c.updated_at,
             )
+            if owner_uid is not None:
+                query = query.where(observe_session_log.c.uid == owner_uid)
             if not include_deleted:
                 query = query.where(
                     or_(
@@ -206,24 +209,35 @@ def list_sessions(limit=50, include_deleted=False):
         return []
 
 
-def set_session_deleted(session_id, deleted):
-    """Soft-delete or restore a session. Returns False when it does not exist."""
+def set_session_deleted(session_id, deleted, owner_uid=None):
+    """Soft-delete or restore a session.
+
+    ``owner_uid`` (non-None) additionally requires the session to belong to that
+    user, so a user cannot delete/restore someone else's session. Returns False
+    when the session does not exist or is not owned by ``owner_uid``.
+    """
     if not session_id:
         return False
     try:
         with sys_engine.connect() as conn:
-            existing = conn.execute(
-                select(observe_session_log.c.id).where(
-                    observe_session_log.c.session_id == session_id
+            existing_query = select(observe_session_log.c.id).where(
+                observe_session_log.c.session_id == session_id
+            )
+            if owner_uid is not None:
+                existing_query = existing_query.where(
+                    observe_session_log.c.uid == owner_uid
                 )
-            ).fetchone()
+            existing = conn.execute(existing_query).fetchone()
             if existing is None:
                 return False
-            conn.execute(
-                update(observe_session_log)
-                .where(observe_session_log.c.session_id == session_id)
-                .values(deleted=1 if deleted else 0)
+            update_stmt = update(observe_session_log).where(
+                observe_session_log.c.session_id == session_id
             )
+            if owner_uid is not None:
+                update_stmt = update_stmt.where(
+                    observe_session_log.c.uid == owner_uid
+                )
+            conn.execute(update_stmt.values(deleted=1 if deleted else 0))
             conn.commit()
             return True
     except Exception as e:
@@ -231,12 +245,31 @@ def set_session_deleted(session_id, deleted):
         return False
 
 
-def delete_session(session_id):
-    return set_session_deleted(session_id, True)
+def delete_session(session_id, owner_uid=None):
+    return set_session_deleted(session_id, True, owner_uid=owner_uid)
 
 
-def restore_session(session_id):
-    return set_session_deleted(session_id, False)
+def restore_session(session_id, owner_uid=None):
+    return set_session_deleted(session_id, False, owner_uid=owner_uid)
+
+
+def get_session_owner(session_id):
+    """Return ``(exists, uid)`` for a session (uid may be None for guests)."""
+    if not session_id:
+        return (False, None)
+    try:
+        with sys_engine.connect() as conn:
+            row = conn.execute(
+                select(observe_session_log.c.uid).where(
+                    observe_session_log.c.session_id == session_id
+                )
+            ).fetchone()
+        if row is None:
+            return (False, None)
+        return (True, row[0])
+    except Exception as e:
+        print(f"查询会话归属失败: {e}")
+        return (False, None)
 
 
 def get_session_operations(session_id, limit=200):
@@ -254,7 +287,12 @@ def get_session_operations(session_id, limit=200):
         return []
 
 
-def reconstruct_conversation_history(session_id):
+def reconstruct_conversation_history(session_id, owner_uid=None):
+    """Rebuild a session's conversation history.
+
+    ``owner_uid`` (non-None) requires the session to belong to that user, so a
+    user cannot read someone else's history (returns None otherwise).
+    """
     try:
         with sys_engine.connect() as conn:
             session_row = conn.execute(
@@ -266,6 +304,8 @@ def reconstruct_conversation_history(session_id):
                 return None
 
             session_info = dict(session_row._mapping)
+            if owner_uid is not None and session_info.get("uid") != owner_uid:
+                return None
             question = session_info.get("question", "")
             history_json = session_info.get("conversation_history", "")
 

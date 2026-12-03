@@ -104,8 +104,3 @@ async def reset_password(uid, password):
 async def set_status(uid, status):
     data = await _request("POST", f"/auth/internal/users/{uid}/status", {"status": status})
     return data.get("user")
-
-
-async def set_role(uid, role):
-    data = await _request("POST", f"/auth/internal/users/{uid}/role", {"role": role})
-    return data.get("user")

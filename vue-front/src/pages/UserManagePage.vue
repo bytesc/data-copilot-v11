@@ -5,33 +5,13 @@
         <router-link to="/" class="back-link">← Back</router-link>
         <h2>User Management</h2>
       </div>
-      <button class="btn-secondary" @click="load" :disabled="loading">Refresh</button>
+      <div class="page-header-right">
+        <button class="btn-secondary" @click="load" :disabled="loading">Refresh</button>
+        <button class="btn-primary" @click="openCreate">+ Add user</button>
+      </div>
     </div>
 
     <div class="page-body">
-      <section class="card create-card">
-        <h3 class="card-title">Create user</h3>
-        <div class="create-grid">
-          <input v-model.trim="create.username" class="field-input" placeholder="username" />
-          <input v-model.trim="create.email" class="field-input" placeholder="email" />
-          <input v-model="create.password" class="field-input" type="password" placeholder="password" />
-          <select v-model="create.role" class="field-input">
-            <option value="user">user</option>
-            <option value="admin">admin</option>
-          </select>
-          <input v-model.trim="create.display_name" class="field-input" placeholder="display name" />
-          <input v-model.trim="create.gender" class="field-input" placeholder="gender" />
-          <input v-model.trim="create.birthday" class="field-input" placeholder="birthday" />
-          <input v-model.trim="create.description" class="field-input" placeholder="description" />
-        </div>
-        <div class="actions">
-          <span v-if="createMsg" class="form-error">{{ createMsg }}</span>
-          <button class="btn-primary" :disabled="creating" @click="submitCreate">
-            {{ creating ? 'Creating...' : 'Create' }}
-          </button>
-        </div>
-      </section>
-
       <div v-if="loading" class="loading-text">Loading...</div>
       <div v-else-if="error" class="error-text">{{ error }}</div>
       <div v-else class="table-wrap">
@@ -52,7 +32,7 @@
             <tr v-for="u in users" :key="u.uid">
               <td>{{ u.username }}</td>
               <td>{{ u.email }}</td>
-              <td>{{ u.role }}</td>
+              <td><span class="role-tag">{{ u.role }}</span></td>
               <td>
                 <span :class="['badge', u.status === 'disabled' ? 'badge-off' : 'badge-on']">
                   {{ u.status }}
@@ -62,14 +42,16 @@
               <td>{{ u.gender || '—' }}</td>
               <td>{{ u.birthday || '—' }}</td>
               <td class="row-actions">
-                <button class="mini" @click="toggleRole(u)">
-                  {{ u.role === 'admin' ? 'Make user' : 'Make admin' }}
-                </button>
+                <button class="mini" @click="openEdit(u)">Edit</button>
+                <button class="mini" @click="openPassword(u)">Reset PW</button>
                 <button class="mini" @click="toggleStatus(u)">
                   {{ u.status === 'disabled' ? 'Enable' : 'Disable' }}
                 </button>
-                <button class="mini" @click="resetPassword(u)">Reset PW</button>
-                <button class="mini danger" @click="removeUser(u)">Delete</button>
+                <button
+                  v-if="u.uid !== currentUid"
+                  class="mini danger"
+                  @click="openDelete(u)"
+                >Delete</button>
               </td>
             </tr>
             <tr v-if="users.length === 0">
@@ -79,28 +61,137 @@
         </table>
       </div>
     </div>
+
+    <!-- Create user -->
+    <div v-if="dialog.type === 'create'" class="modal-overlay" @click.self="closeDialog">
+      <div class="modal-content">
+        <h3>Add user</h3>
+        <div class="modal-body">
+          <label class="field"><span class="field-label">Username</span>
+            <input v-model.trim="form.username" class="field-input" /></label>
+          <label class="field"><span class="field-label">Email</span>
+            <input v-model.trim="form.email" class="field-input" type="email" /></label>
+          <label class="field"><span class="field-label">Password</span>
+            <input v-model="form.password" class="field-input" type="password" /></label>
+          <label class="field"><span class="field-label">Role (fixed after creation)</span>
+            <select v-model="form.role" class="field-input">
+              <option value="user">user</option>
+              <option value="admin">admin</option>
+            </select></label>
+          <label class="field"><span class="field-label">Display name</span>
+            <input v-model.trim="form.display_name" class="field-input" /></label>
+          <div class="field-row">
+            <label class="field"><span class="field-label">Gender</span>
+              <input v-model.trim="form.gender" class="field-input" /></label>
+            <label class="field"><span class="field-label">Birthday</span>
+              <input v-model.trim="form.birthday" class="field-input" placeholder="YYYY-MM-DD" /></label>
+          </div>
+          <label class="field"><span class="field-label">Description</span>
+            <textarea v-model="form.description" class="field-input" rows="3"></textarea></label>
+          <div v-if="formError" class="form-error">{{ formError }}</div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" @click="closeDialog">Cancel</button>
+          <button class="btn-primary" :disabled="busy" @click="submitCreate">
+            {{ busy ? 'Creating...' : 'Create' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Edit user info -->
+    <div v-if="dialog.type === 'edit'" class="modal-overlay" @click.self="closeDialog">
+      <div class="modal-content">
+        <h3>Edit user — {{ dialog.user?.username }}</h3>
+        <div class="modal-body">
+          <label class="field"><span class="field-label">Username</span>
+            <input v-model.trim="form.username" class="field-input" /></label>
+          <label class="field"><span class="field-label">Email</span>
+            <input v-model.trim="form.email" class="field-input" type="email" /></label>
+          <label class="field"><span class="field-label">Display name</span>
+            <input v-model.trim="form.display_name" class="field-input" /></label>
+          <div class="field-row">
+            <label class="field"><span class="field-label">Gender</span>
+              <input v-model.trim="form.gender" class="field-input" /></label>
+            <label class="field"><span class="field-label">Birthday</span>
+              <input v-model.trim="form.birthday" class="field-input" placeholder="YYYY-MM-DD" /></label>
+          </div>
+          <label class="field"><span class="field-label">Description</span>
+            <textarea v-model="form.description" class="field-input" rows="3"></textarea></label>
+          <p class="hint">Role cannot be changed (user/admin identity is fixed).</p>
+          <div v-if="formError" class="form-error">{{ formError }}</div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" @click="closeDialog">Cancel</button>
+          <button class="btn-primary" :disabled="busy" @click="submitEdit">
+            {{ busy ? 'Saving...' : 'Save' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Reset password -->
+    <div v-if="dialog.type === 'password'" class="modal-overlay" @click.self="closeDialog">
+      <div class="modal-content">
+        <h3>Reset password — {{ dialog.user?.username }}</h3>
+        <div class="modal-body">
+          <label class="field"><span class="field-label">New password (min 8 chars)</span>
+            <input v-model="form.password" class="field-input" type="password" /></label>
+          <p class="hint">The user must change it on next login.</p>
+          <div v-if="formError" class="form-error">{{ formError }}</div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" @click="closeDialog">Cancel</button>
+          <button class="btn-primary" :disabled="busy" @click="submitPassword">
+            {{ busy ? 'Saving...' : 'Reset' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Delete confirm -->
+    <div v-if="dialog.type === 'delete'" class="modal-overlay" @click.self="closeDialog">
+      <div class="modal-content">
+        <h3>Delete user</h3>
+        <div class="modal-body">
+          <p>Delete user <strong>{{ dialog.user?.username }}</strong>? This cannot be undone.</p>
+          <div v-if="formError" class="form-error">{{ formError }}</div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" @click="closeDialog">Cancel</button>
+          <button class="btn-danger" :disabled="busy" @click="confirmDelete">
+            {{ busy ? 'Deleting...' : 'Delete' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { reactive, ref, onMounted } from 'vue'
+import { computed, reactive, ref, onMounted } from 'vue'
 import {
   createAdminUser,
   deleteAdminUser,
   fetchAdminUsers,
   resetAdminPassword,
-  setAdminRole,
   setAdminStatus,
+  updateAdminUser,
 } from '@/utils/api.js'
-import { showErrorToast } from '@/utils/toast.js'
+import { authState } from '@/utils/auth.js'
+import { showErrorToast, showSuccessToast } from '@/utils/toast.js'
 
 const users = ref([])
 const loading = ref(true)
 const error = ref('')
-const creating = ref(false)
-const createMsg = ref('')
+const busy = ref(false)
+const formError = ref('')
 
-const create = reactive({
+const currentUid = computed(() => authState.user?.uid || '')
+
+const dialog = reactive({ type: '', user: null })
+
+const form = reactive({
   username: '',
   email: '',
   password: '',
@@ -110,6 +201,20 @@ const create = reactive({
   birthday: '',
   description: '',
 })
+
+function resetForm() {
+  Object.assign(form, {
+    username: '',
+    email: '',
+    password: '',
+    role: 'user',
+    display_name: '',
+    gender: '',
+    birthday: '',
+    description: '',
+  })
+  formError.value = ''
+}
 
 function fail(e) {
   const message = e?.payload?.detail || e?.message || 'Request failed'
@@ -129,66 +234,121 @@ async function load() {
   }
 }
 
+function openCreate() {
+  resetForm()
+  dialog.type = 'create'
+  dialog.user = null
+}
+
+function openEdit(u) {
+  resetForm()
+  Object.assign(form, {
+    username: u.username || '',
+    email: u.email || '',
+    display_name: u.display_name || '',
+    gender: u.gender || '',
+    birthday: u.birthday || '',
+    description: u.description || '',
+  })
+  dialog.type = 'edit'
+  dialog.user = u
+}
+
+function openPassword(u) {
+  resetForm()
+  dialog.type = 'password'
+  dialog.user = u
+}
+
+function openDelete(u) {
+  resetForm()
+  dialog.type = 'delete'
+  dialog.user = u
+}
+
+function closeDialog() {
+  dialog.type = ''
+  dialog.user = null
+  formError.value = ''
+}
+
 async function submitCreate() {
-  createMsg.value = ''
-  if (!create.username || !create.email || !create.password) {
-    createMsg.value = 'username, email and password are required'
+  formError.value = ''
+  if (!form.username || !form.email || !form.password) {
+    formError.value = 'username, email and password are required'
     return
   }
-  creating.value = true
+  busy.value = true
   try {
-    await createAdminUser({ ...create })
-    Object.assign(create, {
-      username: '',
-      email: '',
-      password: '',
-      role: 'user',
-      display_name: '',
-      gender: '',
-      birthday: '',
-      description: '',
-    })
+    await createAdminUser({ ...form })
+    closeDialog()
+    showSuccessToast('User created')
     await load()
   } catch (e) {
-    createMsg.value = fail(e)
+    formError.value = fail(e)
   } finally {
-    creating.value = false
+    busy.value = false
   }
 }
 
-async function toggleRole(u) {
+async function submitEdit() {
+  formError.value = ''
+  busy.value = true
   try {
-    await setAdminRole(u.uid, u.role === 'admin' ? 'user' : 'admin')
+    await updateAdminUser(dialog.user.uid, {
+      username: form.username,
+      email: form.email,
+      display_name: form.display_name,
+      gender: form.gender,
+      birthday: form.birthday,
+      description: form.description,
+    })
+    closeDialog()
+    showSuccessToast('User updated')
     await load()
   } catch (e) {
-    fail(e)
+    formError.value = fail(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function submitPassword() {
+  formError.value = ''
+  if (!form.password || form.password.length < 8) {
+    formError.value = 'Password must be at least 8 characters'
+    return
+  }
+  busy.value = true
+  try {
+    await resetAdminPassword(dialog.user.uid, form.password)
+    closeDialog()
+    showSuccessToast('Password reset')
+  } catch (e) {
+    formError.value = fail(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function confirmDelete() {
+  formError.value = ''
+  busy.value = true
+  try {
+    await deleteAdminUser(dialog.user.uid)
+    closeDialog()
+    showSuccessToast('User deleted')
+    await load()
+  } catch (e) {
+    formError.value = fail(e)
+  } finally {
+    busy.value = false
   }
 }
 
 async function toggleStatus(u) {
   try {
     await setAdminStatus(u.uid, u.status === 'disabled' ? 'active' : 'disabled')
-    await load()
-  } catch (e) {
-    fail(e)
-  }
-}
-
-async function resetPassword(u) {
-  const password = window.prompt(`New password for "${u.username}" (min 8 chars):`)
-  if (!password) return
-  try {
-    await resetAdminPassword(u.uid, password)
-    window.alert('Password reset. The user must change it on next login.')
-  } catch (e) {
-    fail(e)
-  }
-}
-
-async function removeUser(u) {
-  if (!window.confirm(`Delete user "${u.username}"? This cannot be undone.`)) return
-  try {
-    await deleteAdminUser(u.uid)
     await load()
   } catch (e) {
     fail(e)
@@ -227,6 +387,11 @@ onMounted(load)
   color: var(--text-primary);
 }
 
+.page-header-right {
+  display: flex;
+  gap: 8px;
+}
+
 .back-link {
   color: var(--accent-blue);
   text-decoration: none;
@@ -237,74 +402,6 @@ onMounted(load)
   flex: 1;
   padding: 16px 24px;
   overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.card {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius);
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.card-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent-cyan);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.create-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 10px;
-}
-
-.field-input {
-  padding: 8px 12px;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-size: 13px;
-  outline: none;
-}
-
-.field-input:focus {
-  border-color: var(--accent-blue);
-}
-
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.btn-primary {
-  margin-left: auto;
-  padding: 8px 16px;
-  background: var(--accent-blue);
-  color: #fff;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.btn-secondary {
-  padding: 6px 14px;
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  cursor: pointer;
 }
 
 .table-wrap {
@@ -329,6 +426,14 @@ onMounted(load)
 .users-table th {
   color: var(--text-primary);
   font-weight: 600;
+}
+
+.role-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
 }
 
 .badge {
@@ -372,9 +477,84 @@ onMounted(load)
   color: var(--accent-red);
 }
 
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.field-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.field-input {
+  padding: 8px 12px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+  font-family: var(--font-sans);
+}
+
+.field-input:focus {
+  border-color: var(--accent-blue);
+}
+
+.field-row {
+  display: flex;
+  gap: 10px;
+}
+
+.field-row .field {
+  flex: 1;
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-danger {
+  padding: 8px 16px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.btn-primary {
+  background: var(--accent-blue);
+  color: #fff;
+}
+
+.btn-secondary {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border-color: var(--border-color);
+}
+
+.btn-danger {
+  background: var(--accent-red);
+  color: #fff;
+}
+
+.btn-primary:disabled,
+.btn-danger:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .form-error {
   font-size: 13px;
   color: var(--accent-red);
+  margin-top: 6px;
 }
 
 .loading-text,
@@ -388,5 +568,10 @@ onMounted(load)
   padding: 24px;
   text-align: center;
   color: var(--accent-red);
+}
+
+.modal-content {
+  width: 480px;
+  max-width: 92vw;
 }
 </style>

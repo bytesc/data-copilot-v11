@@ -66,7 +66,6 @@ python server.py            # 监听 auth_config.yaml 的 server.host/port（默
 | DELETE | `/auth/internal/users/{uid}` | 删用户 | 同上 |
 | POST | `/auth/internal/users/{uid}/password` | 重置口令 | 同上 |
 | POST | `/auth/internal/users/{uid}/status` | 启停 | 同上 |
-| POST | `/auth/internal/users/{uid}/role` | 改角色 | 同上 |
 | GET | `/health` | 健康检查 | 无 |
 
 ## 安全说明

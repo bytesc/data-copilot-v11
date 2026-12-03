@@ -214,9 +214,9 @@ class CreateUserInput(BaseModel):
 
 
 class UpdateUserInput(BaseModel):
+    # ``role`` is deliberately absent: identity is fixed at creation.
     username: Optional[str] = None
     email: Optional[str] = None
-    role: Optional[str] = None
     status: Optional[str] = None
 
 
@@ -226,10 +226,6 @@ class PasswordInput(BaseModel):
 
 class StatusInput(BaseModel):
     status: str
-
-
-class RoleInput(BaseModel):
-    role: str
 
 
 class ChangePasswordInput(BaseModel):
@@ -589,10 +585,6 @@ def internal_update_user(uid: str, payload: UpdateUserInput, _cred=Depends(requi
             if clash is not None and clash.uid != uid:
                 raise HTTPException(status_code=409, detail="Email already registered")
             updates["email"] = email
-        if payload.role is not None:
-            if payload.role not in VALID_ROLES:
-                raise HTTPException(status_code=400, detail="role must be 'user' or 'admin'")
-            updates["role"] = payload.role
         if payload.status is not None:
             if payload.status not in VALID_STATUSES:
                 raise HTTPException(status_code=400, detail="status must be 'active' or 'disabled'")
@@ -601,8 +593,8 @@ def internal_update_user(uid: str, payload: UpdateUserInput, _cred=Depends(requi
             raise HTTPException(status_code=400, detail="No fields to update")
         updates["updated_at"] = _utcnow()
         conn.execute(update(auth_user).where(auth_user.c.uid == uid).values(**updates))
-        # Role/status changes invalidate existing access tokens.
-        if "role" in updates or "status" in updates:
+        # Status changes invalidate existing access tokens.
+        if "status" in updates:
             _bump_token_version(conn, uid)
         if updates.get("status") == "disabled":
             _revoke_all_refresh(conn, uid)
@@ -669,29 +661,6 @@ def internal_set_status(uid: str, payload: StatusInput, _cred=Depends(require_in
         if payload.status == "disabled":
             _revoke_all_refresh(conn, uid)
         _audit(conn, _cred.get("actor"), "set_status", uid, {"status": payload.status})
-        conn.commit()
-        row = _get_user(conn, uid=uid)
-    return {"user": _public_user(row)}
-
-
-@app.post("/auth/internal/users/{uid}/role")
-def internal_set_role(uid: str, payload: RoleInput, _cred=Depends(require_internal)):
-    if payload.role not in VALID_ROLES:
-        raise HTTPException(status_code=400, detail="role must be 'user' or 'admin'")
-    with engine.connect() as conn:
-        row = _get_user(conn, uid=uid)
-        if row is None:
-            raise HTTPException(status_code=404, detail="User not found")
-        conn.execute(
-            update(auth_user)
-            .where(auth_user.c.uid == uid)
-            .values(
-                role=payload.role,
-                token_version=auth_user.c.token_version + 1,
-                updated_at=_utcnow(),
-            )
-        )
-        _audit(conn, _cred.get("actor"), "set_role", uid, {"role": payload.role})
         conn.commit()
         row = _get_user(conn, uid=uid)
     return {"user": _public_user(row)}

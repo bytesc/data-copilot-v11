@@ -13,12 +13,14 @@ from pydantic import BaseModel
 
 from data_access.user_profile_db import delete_profile, get_profile, update_profile
 from utils import auth_client
-from utils.auth import require_admin
+from utils.auth import Principal, require_admin
 from utils.auth_client import AuthServiceError
 
 router = APIRouter(dependencies=[Depends(require_admin)])
 
-_IDENTITY_FIELDS = ("username", "email", "role", "status")
+# ``role`` is intentionally NOT updatable: an account's identity (user/admin) is
+# fixed at creation and cannot be switched afterwards.
+_IDENTITY_FIELDS = ("username", "email", "status")
 _PROFILE_FIELDS = ("display_name", "description", "gender", "birthday", "avatar")
 
 
@@ -37,7 +39,6 @@ class AdminCreateUser(BaseModel):
 class AdminUserUpdate(BaseModel):
     username: Optional[str] = None
     email: Optional[str] = None
-    role: Optional[str] = None
     status: Optional[str] = None
     display_name: Optional[str] = None
     description: Optional[str] = None
@@ -52,10 +53,6 @@ class PasswordReset(BaseModel):
 
 class StatusChange(BaseModel):
     status: str
-
-
-class RoleChange(BaseModel):
-    role: str
 
 
 def _merge(user):
@@ -139,7 +136,9 @@ async def update_user(uid: str, entry: AdminUserUpdate):
 
 
 @router.delete("/api/admin/users/{uid}")
-async def delete_user(uid: str):
+async def delete_user(uid: str, principal: Principal = Depends(require_admin)):
+    if uid == principal.uid:
+        raise HTTPException(status_code=403, detail="Admins cannot delete their own account")
     try:
         await auth_client.delete_user(uid)
     except AuthServiceError as exc:
@@ -161,15 +160,6 @@ async def reset_password(uid: str, entry: PasswordReset):
 async def set_status(uid: str, entry: StatusChange):
     try:
         user = await auth_client.set_status(uid, entry.status)
-    except AuthServiceError as exc:
-        raise _service_http_error(exc)
-    return _merge(user)
-
-
-@router.post("/api/admin/users/{uid}/role")
-async def set_role(uid: str, entry: RoleChange):
-    try:
-        user = await auth_client.set_role(uid, entry.role)
     except AuthServiceError as exc:
         raise _service_http_error(exc)
     return _merge(user)

@@ -218,7 +218,7 @@ Base URL: `http://<host>:8008`
 
 ### GET `/api/sessions/?limit=50&include_deleted=false`
 
-列出最近会话。默认只返回未删除的会话；`include_deleted=true` 时一并返回已软删除的会话（每个会话带 `deleted` 标记，1=已删除，0=未删除）。此接口无需 `enable_edit`。
+列出最近会话。默认只返回未删除的会话；`include_deleted=true` 时一并返回已软删除的会话（每个会话带 `deleted` 标记，1=已删除，0=未删除）。**需登录**：游客返回 `401`；普通用户只列出**自己的**会话（按 `uid`），admin 列出全部。
 
 **查询参数**: `limit` (int, 默认 50), `include_deleted` (bool, 默认 false)
 
@@ -229,7 +229,7 @@ Base URL: `http://<host>:8008`
 
 ### GET `/api/session/{session_id}/history`
 
-获取会话的完整对话历史。直接返回 `data_access/observe_log.py` 的 `reconstruct_conversation_history(session_id)` 结果。
+获取会话的完整对话历史。直接返回 `data_access/observe_log.py` 的 `reconstruct_conversation_history(session_id, owner_uid=...)` 结果。**需登录**且仅本人：游客 `401`；普通用户访问**他人**会话返回 `404`；admin 可访问任意会话。
 
 **参数**: `session_id` (路径)
 
@@ -249,7 +249,7 @@ Base URL: `http://<host>:8008`
 
 ### DELETE `/api/session/{session_id}`
 
-软删除会话（仅置 `deleted=1`，数据保留，可通过下方恢复接口还原）。此接口无需 `enable_edit`。
+软删除会话（仅置 `deleted=1`，数据保留，可通过下方恢复接口还原）。**需登录**且仅本人（admin 可任意）：非本人返回 `404`；游客 `401`。
 
 **参数**: `session_id` (路径)
 
@@ -262,7 +262,7 @@ Base URL: `http://<host>:8008`
 
 ### POST `/api/session/{session_id}/restore`
 
-恢复（取消软删除）会话，置 `deleted=0`。此接口无需 `enable_edit`。
+恢复（取消软删除）会话，置 `deleted=0`。**需登录**且仅本人（admin 可任意）：非本人返回 `404`；游客 `401`。
 
 **参数**: `session_id` (路径)
 
@@ -275,7 +275,7 @@ Base URL: `http://<host>:8008`
 
 ### GET `/api/session/{session_id}/generated-files`
 
-列出会话生成的报告文件（来自 `data_access/report_log.py` 的 `get_generated_files`，每项为对象而非文件名字符串）。
+列出会话生成的报告文件（来自 `data_access/report_log.py` 的 `get_generated_files`，每项为对象而非文件名字符串）。此接口供**聊天过程**使用（当前会话），因此游客可访问：**游客仅能读取无主会话（`uid IS NULL`）**的文件；登录用户仅能读取**自己的**会话；admin 可读全部；不满足返回 `404`。
 
 **参数**: `session_id` (路径)
 
@@ -297,7 +297,7 @@ Base URL: `http://<host>:8008`
 
 ### GET `/api/web-access-logs/`
 
-列出 `web_access_log` 表中的 `web_search` / `fetch_webpage` 调用记录（由 `data_access/web_access_log.py` 的 `list_web_access_logs` 读取，开关 `enable_web_access_log`），按 `created_at` 倒序。此接口无需 `enable_edit`。
+列出 `web_access_log` 表中的 `web_search` / `fetch_webpage` 调用记录（由 `data_access/web_access_log.py` 的 `list_web_access_logs` 读取，开关 `enable_web_access_log`），按 `created_at` 倒序。**需登录**：游客 `401`；普通用户仅返回自己的记录（按 `uid`），admin 返回全部。
 
 **查询参数**: `limit` (int, 默认 100), `access_type` (string, 可选：`web_search` 或 `fetch_webpage`；空字符串表示不过滤), `session_id` (string, 可选；空字符串表示不过滤)
 
@@ -1010,7 +1010,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 - `access_token`：JWT，默认 **15 分钟**，放 `localStorage`，每次请求带 `Authorization: Bearer <access_token>`。
 - `refresh_token`：不透明串，默认 **7 天**，放 `localStorage`，用于换新 access（**轮换**，旧 refresh 即刻失效）。
-- 停用/改密/改角色会 `token_version+1` 并吊销 refresh；主后端对**编辑类**请求做吊销校验（缓存 45s）。
+- 停用/改密会 `token_version+1` 并吊销 refresh；主后端对**编辑类**请求做吊销校验（缓存 45s）。（角色不可更改，见下。）
 
 ### 公开认证端点（`/auth/*`，由 authserver 处理）
 
@@ -1057,15 +1057,17 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | DELETE | `/api/admin/users/{uid}` | 删用户（同时删本地 profile） |
 | POST | `/api/admin/users/{uid}/password` | 重置口令（标记首登改密） |
 | POST | `/api/admin/users/{uid}/status` | 启停（`active`/`disabled`） |
-| POST | `/api/admin/users/{uid}/role` | 改角色（`user`/`admin`） |
 
 > 非 admin 访问上述任一接口返回 `403`（`code: forbidden`），未登录返回 `401`（`code: unauthorized`）。
+>
+> **约束**：用户身份（`role`）在创建时固定，**不可切换**（无改角色接口；`PATCH` 不接受 `role`）；admin **不能删除自己**（`DELETE` 自己的 `uid` 返回 `403`）。
 
 ### 访问控制小结
 
 | 能力 | 匿名 | user | admin |
 |------|:----:|:----:|:-----:|
-| Chat / Agent 流 / 只读查数 / 会话列表与历史 | ✅ | ✅ | ✅ |
+| Chat / Agent 流 / 只读查数 | ✅ | ✅ | ✅ |
+| 会话列表 / 历史 / Web 历史（`/api/sessions/`、`/api/session/*/history`、`/api/web-access-logs/`） | ❌ | 仅自己 | 全部 |
 | 本人资料 `/api/profile/` | ❌ | ✅ | ✅ |
 | 编辑类（db-overview、删表、导出、注释、上传、`/api/sys-knowledge/*`、`/api/admin/*`） | ❌ | ❌ | ✅ |
 

@@ -36,6 +36,8 @@ const routes = [
   {
     path: '/history',
     component: HistoryPage,
+    // History is login-only: guests are redirected to /login.
+    meta: { requiresAuth: true },
     children: [
       { path: '', name: 'history', redirect: '/history/chat' },
       { path: 'chat', name: 'chat-history', component: ChatHistoryPage },

@@ -94,9 +94,14 @@ flowchart LR
 
 | 能力 | 匿名/guest | 登录 user | admin |
 |------|:---------:|:---------:|:-----:|
-| Chat / Agent 流 / 只读查数 / 会话列表与历史 | ✅ | ✅ | ✅ |
+| Chat / Agent 流 / 只读查数 | ✅ | ✅ | ✅ |
+| 会话列表 / 历史 / Web 历史（按 `uid` 归属） | ❌ 401 | 仅自己 | 全部 |
 | 本人资料 `/api/profile/` | ❌ 401 | ✅ | ✅ |
 | 编辑类（`/api/db-overview/`、`/api/table/*`、`/api/comment-manage/*`、`/upload-csv/`、`/upload-txt/`、`/api/sys-knowledge/*`、`/api/admin/*`） | ❌ 401 | ❌ 403 | ✅ |
+
+- **历史归属**：会话/日志表带 `uid`；`/api/sessions/`、`/api/session/*/history`、删除/恢复、`/api/web-access-logs/` 均**需登录**，普通用户只能访问自己的（他人会话返回 `404`），admin 看全部，游客 `401`。（`/api/session/*/generated-files` 为聊天过程接口，游客可读无主会话、登录用户读自己的。）
+- **身份不可切换**：`role` 创建时固定，无改角色接口。
+- **admin 不能删除自己**：`DELETE /api/admin/users/{自己uid}` 返回 `403`。
 
 - 编辑类由 `main.py` 中间件 `enforce_auth_policy` 统一强制 admin（前缀清单见
   `utils/auth.py` 的 `_EDIT_PATH_PREFIXES`），并与 `enable_edit` 配置总开关**叠加**。

@@ -143,18 +143,6 @@ export async function setAdminStatus(uid, status) {
   return res.json()
 }
 
-export async function setAdminRole(uid, role) {
-  const res = await request(
-    `${BASE_URL}/admin/users/${encodeURIComponent(uid)}/role`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role }),
-    },
-  )
-  return res.json()
-}
-
 export function thinkStream(payload) {
   return createSSEStream(`${BASE_URL}/think/stream/`, payload)
 }
