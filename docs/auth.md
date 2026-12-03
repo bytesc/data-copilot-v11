@@ -145,7 +145,7 @@ auth:
   timeout: 5
 ```
 
-**authserver `authserver/config.yaml`**：`server`、`auth_mysql`、`jwt.*`（算法/TTL/密钥路径）、
+**authserver `authserver/auth_config.yaml`**：`server`、`auth_mysql`、`jwt.*`（算法/TTL/密钥路径）、
 `service_token_file`、`bootstrap_admin`、`login_max_failures`/`login_lockout_seconds`。
 
 **共享凭证**：仓库根 `auth_service_token.txt` ↔ `authserver/auth_service_token.txt`，内容必须一致。
@@ -179,7 +179,7 @@ python main.py                                                        # :8008
 
 | 区域 | 文件 |
 |------|------|
-| 鉴权服务 | `authserver/{server,auth_config,db,security}.py`、`authserver/config.yaml`、`authserver/README.md` |
+| 鉴权服务 | `authserver/{server,auth_config,db,security}.py`、`authserver/auth_config.yaml`、`authserver/README.md` |
 | 后端验签/授权 | `utils/auth.py`、`utils/auth_client.py` |
 | 后端中间件/配置 | `main.py`（`enforce_admin_on_edit_paths`、`/api/config`）、`config/get_config.py` |
 | 本人资料 | `agent/profile_router.py`、`data_access/user_profile_db.py` |

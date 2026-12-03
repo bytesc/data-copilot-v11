@@ -15,7 +15,7 @@ Run
 Two YAML config files live in this folder:
   * targets.yaml - a list of forwarding targets: name, url, key_file. It also
                    defines keys_dir, the folder holding the real-token files.
-  * config.yaml  - server settings plus a list of exposed proxy keys; each proxy
+  * proxy_config.yaml  - server settings plus a list of exposed proxy keys; each proxy
                    key carries its own allowed target names, IP whitelist, and
                    model whitelist.
 
@@ -47,7 +47,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 BASE_DIR = Path(__file__).resolve().parent
-DEFAULT_CONFIG_PATH = BASE_DIR / "config.yaml"
+DEFAULT_CONFIG_PATH = BASE_DIR / "proxy_config.yaml"
 DEFAULT_TARGETS_PATH = BASE_DIR / "targets.yaml"
 
 log = logging.getLogger("token_proxy")
@@ -162,7 +162,7 @@ class Policy:
         self.models = models
 
 
-# Used when config.yaml declares no proxy keys at all (open proxy).
+# Used when proxy_config.yaml declares no proxy keys at all (open proxy).
 _OPEN_POLICY = Policy(key=None, target_names=None, nets=[], models=set())
 
 
@@ -296,7 +296,7 @@ def _fail(problems: list, path: Path) -> None:
 
 
 def _validate_structural(config: dict, path: Path) -> None:
-    """Abort startup on a malformed structural setting in config.yaml."""
+    """Abort startup on a malformed structural setting in proxy_config.yaml."""
     problems: list = []
     server = config.get("server")
     if server is None:
@@ -398,7 +398,7 @@ def build_targets(entries: list | None, keys_dir: Path) -> list[Target]:
 
 
 def build_policies(entries: list | None, keys_dir: Path) -> list[Policy]:
-    """Build the per-proxy-key policies from config.yaml ``keys``.
+    """Build the per-proxy-key policies from proxy_config.yaml ``keys``.
 
     Each entry is a mapping with:
       key_file        - text file under ``keys_dir`` holding the exposed proxy
@@ -734,7 +734,7 @@ if __name__ != "__main__":
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="OpenAI-compatible forwarding proxy")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="path to config.yaml (proxy keys)")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="path to proxy_config.yaml (proxy keys)")
     parser.add_argument(
         "--targets", type=Path, default=DEFAULT_TARGETS_PATH, help="path to targets.yaml (real upstreams)"
     )

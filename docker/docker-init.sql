@@ -17,7 +17,7 @@ FLUSH PRIVILEGES;
 -- System database (must match mysql_sys).
 CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_sys DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- Auth database (sensitive identity data; matches authserver/config.yaml auth_mysql).
+-- Auth database (sensitive identity data; matches authserver/auth_config.yaml auth_mysql).
 -- Tables (auth_user / refresh_token / admin_audit) are created by authserver on
 -- startup; only the database itself is bootstrapped here.
 CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

@@ -265,7 +265,7 @@ DEV_PROXY_TARGET=http://127.0.0.1:8008
 ### 启动鉴权服务（authserver）
 
 鉴权服务是独立进程，需与后端一起运行。首次启动自动生成 RS256 密钥、在鉴权库建表、并按
-`authserver/config.yaml` 的 `bootstrap_admin` 建一个首登强制改密的 admin。详见
+`authserver/auth_config.yaml` 的 `bootstrap_admin` 建一个首登强制改密的 admin。详见
 [`authserver/README.md`](authserver/README.md)。
 
 ```bash

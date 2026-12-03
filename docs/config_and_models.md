@@ -159,7 +159,7 @@ enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（�
 - **`allow_guest`（默认 `true`）**：`false` 时**强制登录**——所有 chat/查询/上传接口都要求有效 token（游客 `401` `code: login_required`），仅 `/api/config`、`/api/models/` 保持公开供前端启动并跳转 `/login`；`enable_auth=false` 时该项无效（此时人人都是 guest）。
 - **校验**：`enable_auth=true` 时 `auth.base_url`/`jwks_url`/`issuer`/`audience`/`service_token_file` 缺失会**中止启动**（`config/get_config.py`）。
 - **吊销**：停用/改密/改角色使 `token_version+1`；主后端对编辑类请求缓存 45s 校验 `token_version`/`status`，authserver 不可达时 fail-open（token 密钥仍已验签，风险由短 TTL 兜底）。
-- **authserver 自身配置**：独立文件 `authserver/config.yaml`（含 `auth_mysql`、`jwt.*`、`bootstrap_admin`、`login_max_failures`），详见 [`authserver/README.md`](../authserver/README.md)。
+- **authserver 自身配置**：独立文件 `authserver/auth_config.yaml`（含 `auth_mysql`、`jwt.*`、`bootstrap_admin`、`login_max_failures`），详见 [`authserver/README.md`](../authserver/README.md)。
 
 ### LLM 代码执行沙箱 `config/sandbox.yaml`
 

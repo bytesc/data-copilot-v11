@@ -9,12 +9,12 @@ COPY authserver/ .
 
 # Inside a container `localhost` cannot reach a database published on the host.
 # Rewrite ONLY the DSN host part to `host.docker.internal` (port kept verbatim
-# from config.yaml), mirroring Dockerfile.backend. Non-localhost DSNs are left
-# untouched, so authserver may point at any remote auth database.
+# from auth_config.yaml), mirroring Dockerfile.backend. Non-localhost DSNs are
+# left untouched, so authserver may point at any remote auth database.
 RUN sed -i -E \
     -e 's#@(localhost|127[.]0[.]0[.]1):#@host.docker.internal:#g' \
     -e 's#@(localhost|127[.]0[.]0[.]1)/#@host.docker.internal/#g' \
-    config.yaml
+    auth_config.yaml
 
 EXPOSE 9000
 

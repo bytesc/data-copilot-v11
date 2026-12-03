@@ -19,7 +19,7 @@ authserver/
 ├── auth_config.py       # 配置加载与校验
 ├── db.py                # auth 库引擎与表结构
 ├── security.py          # 密钥、口令哈希、JWT 签发/校验、JWKS
-├── config.yaml          # 服务配置（含 auth 库 DSN）
+├── auth_config.yaml     # 服务配置（含 auth 库 DSN）
 ├── requirements.txt
 ├── keys/                # RS256 密钥对（首次启动自动生成；.gitignore）
 ├── auth_service_token.txt  # 与主后端共享的内部凭证（.gitignore）
@@ -31,7 +31,7 @@ authserver/
 ```bash
 cd authserver
 pip install -r requirements.txt
-python server.py            # 监听 config.yaml 的 server.host/port（默认 0.0.0.0:9000）
+python server.py            # 监听 auth_config.yaml 的 server.host/port（默认 0.0.0.0:9000）
 ```
 
 首次启动会自动：
@@ -40,7 +40,7 @@ python server.py            # 监听 config.yaml 的 server.host/port（默认 0
 3. 在库中创建 `auth_user` / `refresh_token` / `admin_audit` 表；
 4. 若库中没有任何 admin，按 `bootstrap_admin` 种子创建一个（**首登强制改密**）。
 
-## 配置 `config.yaml`
+## 配置 `auth_config.yaml`
 
 - `auth_mysql`：敏感身份库连接串。**只在本文件出现**，主后端不持有。
 - `jwt.algorithm`：默认 `RS256`；`access_ttl` 默认 900（15 分钟），`refresh_ttl` 默认 7 天。

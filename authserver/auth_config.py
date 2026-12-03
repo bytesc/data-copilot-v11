@@ -15,7 +15,7 @@ class ConfigError(RuntimeError):
 
 
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(_BASE_DIR, "config.yaml")
+CONFIG_PATH = os.path.join(_BASE_DIR, "auth_config.yaml")
 
 _JWT_DEFAULTS = {
     "algorithm": "RS256",

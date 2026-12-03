@@ -13,7 +13,7 @@ provider，并在转发时注入真实 token。调用方（例如主系统）只
 ```
 token_proxy/
 ├── proxy.py            # 程序主体，入口
-├── config.yaml         # 配置 2：服务设置 + 每个代理 key 的策略
+├── proxy_config.yaml         # 配置 2：服务设置 + 每个代理 key 的策略
 ├── targets.yaml        # 配置 1：真实上游列表（名称 / url / key 文件名）
 ├── requirements.txt
 ├── .gitignore
@@ -39,10 +39,10 @@ python proxy.py
 
 ```bash
 python proxy.py --host 127.0.0.1 --port 8088 \
-                --config config.yaml --targets targets.yaml --log-level info
+                --config proxy_config.yaml --targets targets.yaml --log-level info
 ```
 
-默认监听 `config.yaml` 里的 `server.host` / `server.port`。
+默认监听 `proxy_config.yaml` 里的 `server.host` / `server.port`。
 
 ## 配置 1：`targets.yaml`
 
@@ -52,7 +52,7 @@ python proxy.py --host 127.0.0.1 --port 8088 \
 keys_dir: "keys"            # 真实 token 文件目录（相对本文件）
 
 targets:
-  - name: main                                  # 目标名，被 config.yaml 引用，也可用请求头选择
+  - name: main                                  # 目标名，被 proxy_config.yaml 引用，也可用请求头选择
     url: "https://tokenhub.tencentmaas.com/v1"  # 真实上游 OpenAI 兼容 base url
     key_file: "api_key_main.txt"                # keys_dir 下存放真实 token 的文件名
   - name: backup
@@ -75,7 +75,7 @@ targets:
 keys/api_key_main.txt  ->  sk-真实token
 ```
 
-## 配置 2：`config.yaml`
+## 配置 2：`proxy_config.yaml`
 
 服务设置 + 每个对外代理 key 的策略。
 
@@ -175,6 +175,6 @@ curl http://127.0.0.1:8088/v1/models \
 ## 安全说明
 
 - `keys/*.txt` 与 `proxy_keys/*.txt` 已被 `token_proxy/.gitignore` 忽略，**不要**提交真实密钥。
-- `config.yaml` / `targets.yaml` 只放非敏感信息（url、白名单、策略、文件名）。
+- `proxy_config.yaml` / `targets.yaml` 只放非敏感信息（url、白名单、策略、文件名）。
 - 生产部署建议：把 `ip_whitelist` 收窄到调用方网段；仅在可信反向代理后开启 `trust_proxy`；
   为不同调用方分配不同代理 key 以隔离权限。

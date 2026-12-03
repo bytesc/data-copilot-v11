@@ -16,7 +16,7 @@ App（前端 + 后端）与 MySQL 分开部署、互不依赖：App 两种方式
 独立进程，只连**鉴权库**（`data_copilot_v11_land_auth`），不接触业务库/系统库。
 
 **首次启动自动完成**：生成 RS256 密钥对到 `authserver/keys/`；在鉴权库建表
-（`auth_user` / `refresh_token` / `admin_audit`）；若库内无 admin，按 `authserver/config.yaml`
+（`auth_user` / `refresh_token` / `admin_audit`）；若库内无 admin，按 `authserver/auth_config.yaml`
 的 `bootstrap_admin` 建一个**首登强制改密**的 admin。
 
 **必须两端一致的文件**：`authservice token`
@@ -25,7 +25,7 @@ App（前端 + 后端）与 MySQL 分开部署、互不依赖：App 两种方式
 
 两文件内容须相同（主后端→authserver 内部调用凭证）；均已被 `.gitignore` 忽略。
 
-**改 `authserver/config.yaml`**：
+**改 `authserver/auth_config.yaml`**：
 
 ```yaml
 auth_mysql: "mysql+pymysql://root:<密码>@<host>:<端口>/data_copilot_v11_land_auth"
@@ -216,7 +216,7 @@ mysql -u root -p -e "CREATE USER IF NOT EXISTS 'readonly'@'%' IDENTIFIED BY '123
 | 端口 | 默认 | 改哪里 |
 |------|------|--------|
 | 后端 | `8008` | `config/config.yaml` 的 `server_port`（Docker 还要同步 `docker/nginx.conf` 的 `$backend`、`docker-compose.app.yml` 的 `ports` 与 `healthcheck`） |
-| authserver | `9000` | `authserver/config.yaml` 的 `server.port`（Docker 还要同步 `docker/nginx.conf` 的 `$authbackend`、`docker-compose.app.yml` 的 `auth.ports`、后端 `config.yaml` 的 `auth.base_url`/`auth.jwks_url`） |
+| authserver | `9000` | `authserver/auth_config.yaml` 的 `server.port`（Docker 还要同步 `docker/nginx.conf` 的 `$authbackend`、`docker-compose.app.yml` 的 `auth.ports`、后端 `config.yaml` 的 `auth.base_url`/`auth.jwks_url`） |
 | 前端（Docker） | `8038` | `docker/docker-compose.app.yml` 的 `ports`、`docker/nginx.conf` 的 `listen` |
 | 前端（front.py） | `8010` | `front.py` 的 `FRONT_PORT` |
 | MySQL 容器 | `3306` | `docker/docker-compose.mysql.yml` 的 `ports` |

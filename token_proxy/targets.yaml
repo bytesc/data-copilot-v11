@@ -9,7 +9,7 @@
 # own plain text file under keys_dir and is referenced here by file name.
 #
 # Fields per target:
-#   name      - public name, referenced by config.yaml `targets` and selectable
+#   name      - public name, referenced by proxy_config.yaml `targets` and selectable
 #               per request via the X-Proxy-Target header.
 #   url       - real upstream OpenAI-compatible base URL (usually ends in /v1).
 #               The proxy strips the caller's leading "/v1" and appends the rest,
