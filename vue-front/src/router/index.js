@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { configState, loadConfig } from '@/utils/config.js'
+import { isAdmin, isAuthenticated } from '@/utils/auth.js'
 import ChatPage from '@/pages/ChatPage.vue'
 import DataPage from '@/pages/DataPage.vue'
 import DataUploadPage from '@/pages/DataUploadPage.vue'
@@ -13,9 +14,25 @@ import KnowledgePage from '@/pages/KnowledgePage.vue'
 import HistoryPage from '@/pages/HistoryPage.vue'
 import ChatHistoryPage from '@/pages/ChatHistoryPage.vue'
 import WebHistoryPage from '@/pages/WebHistoryPage.vue'
+import LoginPage from '@/pages/LoginPage.vue'
+import UserManagePage from '@/pages/UserManagePage.vue'
+import ProfilePage from '@/pages/ProfilePage.vue'
 
 const routes = [
   { path: '/', name: 'chat', component: ChatPage },
+  { path: '/login', name: 'login', component: LoginPage },
+  {
+    path: '/profile',
+    name: 'profile',
+    component: ProfilePage,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/users',
+    name: 'users',
+    component: UserManagePage,
+    meta: { requiresAuth: true, requiresAdmin: true },
+  },
   {
     path: '/history',
     component: HistoryPage,
@@ -30,6 +47,7 @@ const routes = [
   {
     path: '/data',
     component: DataPage,
+    meta: { requiresAdmin: true },
     children: [
       { path: '', name: 'data-upload', component: DataUploadPage },
       { path: 'comments', name: 'comment-manage', component: CommentManagePage },
@@ -39,6 +57,7 @@ const routes = [
   {
     path: '/knowledge',
     component: KnowledgePage,
+    meta: { requiresAdmin: true },
     children: [
       { path: '', name: 'knowledge-redirect', redirect: '/knowledge/base-knowledge' },
       { path: 'base-knowledge', name: 'base-knowledge', component: BaseKnowledgePage },
@@ -55,7 +74,23 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   await loadConfig()
-  if (!configState.enable_edit && (to.path.startsWith('/data') || to.path.startsWith('/knowledge'))) {
+  // Auth disabled (guest mode): no login, profile or user-management routes.
+  if (
+    configState.enable_auth === false &&
+    (to.path === '/login' || to.path === '/profile' || to.path === '/users')
+  ) {
+    return { path: '/' }
+  }
+  if (to.meta.requiresAuth && !isAuthenticated()) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
+  if (to.meta.requiresAdmin && !isAdmin()) {
+    return { path: '/' }
+  }
+  if (
+    !configState.enable_edit &&
+    (to.path.startsWith('/data') || to.path.startsWith('/knowledge'))
+  ) {
     return { path: '/' }
   }
   return true

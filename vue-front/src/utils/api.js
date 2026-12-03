@@ -71,6 +71,90 @@ export async function fetchGeneratedFiles(sessionId) {
   return data.files || []
 }
 
+export async function fetchProfile() {
+  const res = await request(`${BASE_URL}/profile/`)
+  return res.json()
+}
+
+export async function updateProfile(data) {
+  const res = await request(`${BASE_URL}/profile/`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+  return res.json()
+}
+
+export async function fetchAdminUsers(query = '') {
+  const params = new URLSearchParams()
+  if (query) params.set('query', query)
+  const qs = params.toString()
+  const res = await request(`${BASE_URL}/admin/users/${qs ? `?${qs}` : ''}`)
+  const data = await res.json()
+  return data.users || []
+}
+
+export async function createAdminUser(data) {
+  const res = await request(`${BASE_URL}/admin/users/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+  return res.json()
+}
+
+export async function updateAdminUser(uid, data) {
+  const res = await request(`${BASE_URL}/admin/users/${encodeURIComponent(uid)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+  return res.json()
+}
+
+export async function deleteAdminUser(uid) {
+  const res = await request(`${BASE_URL}/admin/users/${encodeURIComponent(uid)}`, {
+    method: 'DELETE',
+  })
+  return res.json()
+}
+
+export async function resetAdminPassword(uid, password) {
+  const res = await request(
+    `${BASE_URL}/admin/users/${encodeURIComponent(uid)}/password`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    },
+  )
+  return res.json()
+}
+
+export async function setAdminStatus(uid, status) {
+  const res = await request(
+    `${BASE_URL}/admin/users/${encodeURIComponent(uid)}/status`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    },
+  )
+  return res.json()
+}
+
+export async function setAdminRole(uid, role) {
+  const res = await request(
+    `${BASE_URL}/admin/users/${encodeURIComponent(uid)}/role`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role }),
+    },
+  )
+  return res.json()
+}
+
 export function thinkStream(payload) {
   return createSSEStream(`${BASE_URL}/think/stream/`, payload)
 }

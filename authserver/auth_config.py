@@ -1,0 +1,153 @@
+"""authserver configuration loading and validation.
+
+Mirrors the main project's convention: structural settings (database DSN, key
+paths, server bind) abort startup when missing/malformed; optional tunables have
+defaults. Environment variables are not consulted.
+"""
+
+import os
+
+import yaml
+
+
+class ConfigError(RuntimeError):
+    """Raised when a required config setting is missing or malformed."""
+
+
+_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(_BASE_DIR, "config.yaml")
+
+_JWT_DEFAULTS = {
+    "algorithm": "RS256",
+    "issuer": "data-copilot-auth",
+    "audience": "data-copilot-api",
+    "access_ttl": 900,
+    "refresh_ttl": 604800,
+    "private_key_file": "keys/jwt_private.pem",
+    "public_key_file": "keys/jwt_public.pem",
+}
+_SERVER_DEFAULTS = {"host": "0.0.0.0", "port": 9000}
+_DEFAULTS = {
+    "service_token_file": "auth_service_token.txt",
+    "login_max_failures": 8,
+    "login_lockout_seconds": 300,
+}
+
+
+def _is_nonempty_str(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _valid_port(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        port = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        port = int(value.strip())
+    else:
+        return None
+    return port if 1 <= port <= 65535 else None
+
+
+def _resolve(relative):
+    """Resolve a config-declared path relative to the authserver directory."""
+    if os.path.isabs(relative):
+        return relative
+    return os.path.join(_BASE_DIR, relative)
+
+
+def load_config(path=CONFIG_PATH):
+    with open(path, "r", encoding="utf-8") as stream:
+        try:
+            cfg = yaml.safe_load(stream)
+        except yaml.YAMLError as exc:
+            raise ConfigError(f"Failed to parse config file '{path}': {exc}") from exc
+
+    if not isinstance(cfg, dict):
+        raise ConfigError(
+            f"Invalid configuration in '{path}': the file is empty or does not "
+            "contain a YAML mapping"
+        )
+
+    problems = []
+    if not _is_nonempty_str(cfg.get("auth_mysql")):
+        problems.append("'auth_mysql' must be a non-empty connection string")
+
+    server = cfg.get("server")
+    if server is None:
+        server = {}
+    if not isinstance(server, dict):
+        problems.append("'server' must be a mapping")
+        server = {}
+    if "host" in server and not _is_nonempty_str(server.get("host")):
+        problems.append("'server.host' must be a non-empty string")
+    if "port" in server and _valid_port(server.get("port")) is None:
+        problems.append("'server.port' must be an integer between 1 and 65535")
+
+    jwt_cfg = cfg.get("jwt")
+    if jwt_cfg is not None and not isinstance(jwt_cfg, dict):
+        problems.append("'jwt' must be a mapping")
+        jwt_cfg = {}
+
+    if problems:
+        message = f"Invalid configuration in '{path}':\n  - " + "\n  - ".join(problems)
+        print(f"[FATAL] {message}", flush=True)
+        raise ConfigError(message)
+
+    # Merge nested defaults (missing keys only; malformed handled below).
+    merged = dict(_DEFAULTS)
+    merged.update({k: v for k, v in cfg.items() if k not in ("server", "jwt")})
+    server_cfg = dict(_SERVER_DEFAULTS)
+    server_cfg.update(server or {})
+    jwt_final = dict(_JWT_DEFAULTS)
+    if isinstance(jwt_cfg, dict):
+        jwt_final.update({k: v for k, v in jwt_cfg.items() if v is not None})
+    merged["server"] = server_cfg
+    merged["jwt"] = jwt_final
+
+    # Validate/normalize jwt numeric fields.
+    for key in ("access_ttl", "refresh_ttl"):
+        value = jwt_final.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            print(
+                f"[WARNING] Invalid 'jwt.{key}' {value!r}; using default "
+                f"{_JWT_DEFAULTS[key]}",
+                flush=True,
+            )
+            jwt_final[key] = _JWT_DEFAULTS[key]
+
+    # The auto-generated key pair is RSA, so only RSA signature algorithms are
+    # supported here (RS256 recommended).
+    algorithm = jwt_final.get("algorithm")
+    if algorithm not in ("RS256", "RS384", "RS512"):
+        print(
+            f"[WARNING] Unsupported 'jwt.algorithm' {algorithm!r}; using 'RS256'",
+            flush=True,
+        )
+        jwt_final["algorithm"] = "RS256"
+
+    for key in ("login_max_failures", "login_lockout_seconds"):
+        value = merged.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            print(
+                f"[WARNING] Invalid '{key}' {value!r}; using default "
+                f"{_DEFAULTS[key]}",
+                flush=True,
+            )
+            merged[key] = _DEFAULTS[key]
+
+    # Resolve file paths relative to the authserver directory.
+    merged["service_token_path"] = _resolve(merged["service_token_file"])
+    jwt_final["private_key_path"] = _resolve(jwt_final["private_key_file"])
+    jwt_final["public_key_path"] = _resolve(jwt_final["public_key_file"])
+
+    bootstrap = merged.get("bootstrap_admin")
+    if bootstrap is not None and not isinstance(bootstrap, dict):
+        print("[WARNING] Invalid 'bootstrap_admin'; ignoring", flush=True)
+        merged["bootstrap_admin"] = None
+
+    return merged
+
+
+config = load_config()

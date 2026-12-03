@@ -1,0 +1,11 @@
+# authserver: standalone permission/token service.
+# Signs RS256 JWTs, stores sensitive identity data only, and never sees the
+# business/system databases.
+fastapi==0.141.1
+uvicorn==0.52.4
+pyjwt==2.10.1
+cryptography==50.0.0
+argon2-cffi==23.1.0
+SQLAlchemy==2.0.36
+PyMySQL==1.1.0
+PyYAML==6.0.2

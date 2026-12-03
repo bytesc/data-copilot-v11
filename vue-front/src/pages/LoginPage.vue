@@ -1,0 +1,198 @@
+<template>
+  <div class="login-wrap">
+    <div class="login-card">
+      <h1 class="login-title">Data-Copilot</h1>
+      <p class="login-sub">{{ mode === 'login' ? 'Sign in to your account' : 'Create a new account' }}</p>
+
+      <form class="login-form" @submit.prevent="submit">
+        <label class="field">
+          <span class="field-label">{{ mode === 'login' ? 'Username or email' : 'Username' }}</span>
+          <input v-model.trim="username" class="field-input" type="text" autocomplete="username" required />
+        </label>
+
+        <label v-if="mode === 'register'" class="field">
+          <span class="field-label">Email</span>
+          <input v-model.trim="email" class="field-input" type="email" autocomplete="email" required />
+        </label>
+
+        <label class="field">
+          <span class="field-label">Password</span>
+          <input v-model="password" class="field-input" type="password" autocomplete="current-password" required />
+        </label>
+
+        <div v-if="error" class="form-error">{{ error }}</div>
+
+        <button class="btn-primary login-submit" type="submit" :disabled="loading">
+          {{ loading ? 'Please wait...' : (mode === 'login' ? 'Sign in' : 'Sign up') }}
+        </button>
+      </form>
+
+      <p class="login-switch">
+        <template v-if="mode === 'login'">
+          No account?
+          <a href="#" @click.prevent="switchMode('register')">Register</a>
+        </template>
+        <template v-else>
+          Already have an account?
+          <a href="#" @click.prevent="switchMode('login')">Sign in</a>
+        </template>
+      </p>
+
+      <router-link to="/" class="login-anon">Continue without signing in (chat only)</router-link>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { login, register } from '@/utils/auth.js'
+import { reloadConfig } from '@/utils/config.js'
+
+const route = useRoute()
+const router = useRouter()
+
+const mode = ref('login')
+const username = ref('')
+const email = ref('')
+const password = ref('')
+const error = ref('')
+const loading = ref(false)
+
+function switchMode(next) {
+  mode.value = next
+  error.value = ''
+}
+
+async function submit() {
+  error.value = ''
+  loading.value = true
+  try {
+    if (mode.value === 'login') {
+      await login(username.value, password.value)
+    } else {
+      await register(username.value, email.value, password.value)
+    }
+    await reloadConfig()
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+    router.replace(redirect)
+  } catch (e) {
+    error.value = e?.message || 'Request failed'
+  } finally {
+    loading.value = false
+  }
+}
+</script>
+
+<style scoped>
+.login-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  padding: 28px 24px;
+}
+
+.login-title {
+  font-size: 22px;
+  color: var(--text-primary);
+  text-align: center;
+}
+
+.login-sub {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.field-input {
+  padding: 9px 12px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: 14px;
+  outline: none;
+}
+
+.field-input:focus {
+  border-color: var(--accent-blue);
+}
+
+.btn-primary {
+  padding: 10px 16px;
+  background: var(--accent-blue);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.btn-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.login-submit {
+  margin-top: 4px;
+}
+
+.form-error {
+  font-size: 13px;
+  color: var(--accent-red);
+}
+
+.login-switch {
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.login-switch a {
+  color: var(--accent-blue);
+}
+
+.login-anon {
+  display: block;
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+  text-decoration: none;
+}
+
+.login-anon:hover {
+  color: var(--accent-blue);
+}
+</style>

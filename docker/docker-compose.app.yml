@@ -20,8 +20,13 @@ services:
       # 静态文件目录固定为 tmp_imgs，前后端共享
       - ../tmp_imgs:/app/tmp_imgs
       - ../doc_workspace:/app/doc_workspace
+      # 与 authserver 共享的内部凭证（gitignored，需先在宿主机放置）
+      - ../auth_service_token.txt:/app/auth_service_token.txt:ro
     environment:
       - PYTHONUNBUFFERED=1
+    # 仅控制启动顺序；后端启动不依赖 authserver（JWKS 懒加载）
+    depends_on:
+      - auth
     # 让容器内能用 host.docker.internal 访问宿主机：本机 docker 起的 MySQL 发布在宿主 3307。
     # Docker Desktop 自带该名字；Linux 上由 host-gateway 提供。连外部库时用不到、也不影响。
     extra_hosts:
@@ -35,6 +40,30 @@ services:
       retries: 12
       start_period: 30s
 
+  auth:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.auth
+    restart: unless-stopped
+    ports:
+      # 仅调试/直连时暴露；正常通过 frontend 的 /auth/ 反代访问。
+      - "9000:9000"
+    volumes:
+      # 密钥与共享凭证持久化到宿主机（两者都在 .gitignore 中）。
+      - ../authserver/keys:/app/authserver/keys
+      - ../authserver/auth_service_token.txt:/app/authserver/auth_service_token.txt:ro
+    environment:
+      - PYTHONUNBUFFERED=1
+    # 让容器内能用 host.docker.internal 访问宿主机上的 auth 数据库（只对 localhost DSN 生效）。
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
   frontend:
     build:
       context: ..
@@ -46,3 +75,5 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+      auth:
+        condition: service_started

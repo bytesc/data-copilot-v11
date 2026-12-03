@@ -1,0 +1,256 @@
+"""Authentication / authorization helpers for the main backend.
+
+Tokens are issued by the standalone authserver (RS256, asymmetric). This process
+only ever holds the PUBLIC key, fetched from the authserver JWKS endpoint, and
+verifies signatures locally. The auth database credentials are never available
+here by design.
+
+The main backend is a resource server: it decides, per endpoint, whether a
+request is anonymous (chat), authenticated (profile), or admin-only (all edit
+interfaces + user management).
+"""
+
+import os
+import threading
+import time
+from dataclasses import dataclass
+from typing import Optional
+
+import httpx
+import jwt
+from fastapi import Header, HTTPException
+
+from utils.get_config import config_data
+
+try:  # PyJWT >= 2.6
+    from jwt import PyJWKClient
+except ImportError:  # pragma: no cover
+    PyJWKClient = None
+
+
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+_AUTH_CFG = config_data.get("auth") if isinstance(config_data.get("auth"), dict) else {}
+_ENABLE_AUTH = bool(config_data.get("enable_auth", True))
+_JWKS_URL = _AUTH_CFG.get("jwks_url")
+_ISSUER = _AUTH_CFG.get("issuer")
+_AUDIENCE = _AUTH_CFG.get("audience")
+_ALGORITHMS = ["RS256", "RS384", "RS512", "ES256", "ES384", "EdDSA"]
+_TOKEN_STATE_TTL = 45.0  # seconds to cache uid -> (token_version, status)
+
+
+def _resolve_path(path):
+    if not path:
+        return None
+    if os.path.isabs(path):
+        return path
+    return os.path.join(_PROJECT_ROOT, path)
+
+
+_SERVICE_TOKEN_PATH = _resolve_path(_AUTH_CFG.get("service_token_file"))
+
+if _ENABLE_AUTH and not _JWKS_URL:
+    print(
+        "[WARNING] enable_auth is true but auth.jwks_url is not configured; "
+        "admin-only endpoints will reject every request.",
+        flush=True,
+    )
+
+
+@dataclass(frozen=True)
+class Principal:
+    uid: str
+    username: str
+    role: str
+    token_version: int = 1
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
+
+
+def auth_enabled() -> bool:
+    return _ENABLE_AUTH
+
+
+def auth_base_url() -> Optional[str]:
+    return _AUTH_CFG.get("base_url")
+
+
+def auth_timeout() -> float:
+    try:
+        return float(_AUTH_CFG.get("timeout", 5) or 5)
+    except (TypeError, ValueError):
+        return 5.0
+
+
+def bearer_token(authorization: Optional[str]) -> Optional[str]:
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        return token or None
+    return None
+
+
+def service_token() -> Optional[str]:
+    if not _SERVICE_TOKEN_PATH or not os.path.exists(_SERVICE_TOKEN_PATH):
+        return None
+    try:
+        with open(_SERVICE_TOKEN_PATH, "r", encoding="utf-8") as handle:
+            return handle.read().strip() or None
+    except OSError:
+        return None
+
+
+# --------------------------------------------------------------------------
+# JWKS + token verification
+# --------------------------------------------------------------------------
+
+_jwk_client = None
+if PyJWKClient is not None and _JWKS_URL:
+    try:
+        _jwk_client = PyJWKClient(
+            _JWKS_URL,
+            cache_keys=True,
+            cache_jwk_set=True,
+            lifespan=300,
+            timeout=5,
+        )
+    except Exception as exc:  # pragma: no cover
+        print(f"[WARNING] Failed to init JWKS client: {exc}", flush=True)
+        _jwk_client = None
+
+
+def _decode(token):
+    """Verify signature + claims. Raises jwt.PyJWTError on any failure."""
+    if _jwk_client is None:
+        raise jwt.InvalidTokenError("JWKS client is not configured")
+    signing_key = _jwk_client.get_signing_key_from_jwt(token)
+    return jwt.decode(
+        token,
+        signing_key.key,
+        algorithms=_ALGORITHMS,
+        audience=_AUDIENCE,
+        issuer=_ISSUER,
+        options={"require": ["exp", "sub"], "verify_aud": bool(_AUDIENCE)},
+    )
+
+
+# --------------------------------------------------------------------------
+# Revocation check (token_version / status); short-TTL cache, fail-open
+# --------------------------------------------------------------------------
+
+_state_lock = threading.Lock()
+_state_cache = {}  # uid -> (expires_at, token_version, status, ok)
+
+
+def _fetch_token_state(uid):
+    base_url = _AUTH_CFG.get("base_url")
+    token = service_token()
+    timeout = float(_AUTH_CFG.get("timeout", 5) or 5)
+    if not base_url or not token:
+        return None
+    url = f"{base_url.rstrip('/')}/auth/internal/token-state/{uid}"
+    try:
+        resp = httpx.get(url, headers={"X-Service-Token": token}, timeout=timeout)
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        return int(data.get("token_version", 1)), (data.get("status") or "active")
+    except Exception:
+        return None
+
+
+def token_state_ok(principal: Principal) -> bool:
+    """Return False when the user is disabled or the token version is stale.
+
+    Fails OPEN (returns True) when the authserver is unreachable: the signature
+    was already verified and access tokens are short-lived, so the worst case is
+    bounded by the token TTL rather than an outage locking everyone out.
+    """
+    if not principal.uid:
+        return True
+    now = time.time()
+    with _state_lock:
+        cached = _state_cache.get(principal.uid)
+        if cached and cached[0] > now:
+            return cached[3]
+    state = _fetch_token_state(principal.uid)
+    if state is None:
+        ok = True
+        tv, status = principal.token_version, "active"
+    else:
+        tv, status = state
+        ok = status == "active" and int(tv) == int(principal.token_version)
+    with _state_lock:
+        _state_cache[principal.uid] = (now + _TOKEN_STATE_TTL, tv, status, ok)
+    return ok
+
+
+def authenticate(token: Optional[str], check_revocation: bool = False) -> Optional[Principal]:
+    """Return a Principal for a valid token, else None. Never raises."""
+    if not _ENABLE_AUTH or not token:
+        return None
+    try:
+        payload = _decode(token)
+    except jwt.PyJWTError:
+        return None
+    except Exception:
+        return None
+    uid = payload.get("sub")
+    if not uid:
+        return None
+    principal = Principal(
+        uid=uid,
+        username=payload.get("username") or "",
+        role=payload.get("role") or "user",
+        token_version=int(payload.get("tv", 1)),
+    )
+    if check_revocation and not token_state_ok(principal):
+        return None
+    return principal
+
+
+# --------------------------------------------------------------------------
+# FastAPI dependencies
+# --------------------------------------------------------------------------
+
+def get_optional_user(authorization: Optional[str] = Header(None)) -> Optional[Principal]:
+    return authenticate(bearer_token(authorization))
+
+
+def require_user(authorization: Optional[str] = Header(None)) -> Principal:
+    principal = authenticate(bearer_token(authorization))
+    if principal is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return principal
+
+
+def require_admin(authorization: Optional[str] = Header(None)) -> Principal:
+    principal = authenticate(bearer_token(authorization), check_revocation=True)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    if not principal.is_admin:
+        raise HTTPException(status_code=403, detail="Admin privilege required")
+    return principal
+
+
+# --------------------------------------------------------------------------
+# Edit-path classification (used by the admin middleware)
+# --------------------------------------------------------------------------
+
+# Paths that the current project gates behind ``enable_edit``. With auth on they
+# additionally require an admin principal. Kept as prefixes so future sub-routes
+# are covered automatically (consistent with the LLM endpoint prefix list).
+_EDIT_PATH_PREFIXES = (
+    "/api/sys-knowledge/",
+    "/api/db-overview/",
+    "/api/table/",
+    "/api/comment-manage/",
+    "/upload-csv/",
+    "/upload-txt/",
+    "/api/admin/",
+)
+
+
+def is_edit_path(path: str) -> bool:
+    return any(path.startswith(prefix) for prefix in _EDIT_PATH_PREFIXES)

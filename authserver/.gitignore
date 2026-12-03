@@ -1,0 +1,8 @@
+# authserver: sensitive material lives outside version control.
+#   keys/              - RS256 signing key pair (private key must never be committed)
+#   auth_service_token.txt - shared service credential between backend and authserver
+keys/*.pem
+auth_service_token.txt
+
+__pycache__/
+*.pyc

@@ -4,6 +4,12 @@ import router from './router'
 import { configState } from './utils/config.js'
 import { markErrorAsNotified } from './utils/errors.js'
 import { notifyError, showErrorToast } from './utils/toast.js'
+import {
+  loadSession,
+  getAccessToken,
+  refreshSession,
+  clearSession,
+} from './utils/auth.js'
 import './assets/styles/main.css'
 
 function buildLlmMeta() {
@@ -49,18 +55,29 @@ function installFetchErrorInterceptor(nativeFetch) {
   return function (input, init) {
     const isRequest = typeof Request !== 'undefined' && input instanceof Request
     const silent = !!(init && init.silentError)
+    const url = isRequest ? input.url : String(input)
+    const isAuthEndpoint = url.includes('/auth/')
     const headers = new Headers(
       init?.headers || (isRequest ? input.headers : undefined),
     )
     const meta = buildLlmMeta()
     let body = init?.body
 
-    if (typeof body === 'string') {
-      body = wrapJsonBody(body, meta)
-    } else if (typeof FormData !== 'undefined' && body instanceof FormData && meta) {
-      if (!body.has('meta')) {
-        body.append('meta', JSON.stringify(meta))
+    // The {meta,data} envelope only applies to the main backend. Auth-service
+    // calls keep their raw payload.
+    if (!isAuthEndpoint) {
+      if (typeof body === 'string') {
+        body = wrapJsonBody(body, meta)
+      } else if (typeof FormData !== 'undefined' && body instanceof FormData && meta) {
+        if (!body.has('meta')) {
+          body.append('meta', JSON.stringify(meta))
+        }
       }
+    }
+
+    const accessToken = getAccessToken()
+    if (accessToken && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${accessToken}`)
     }
 
     const options = { ...(init || {}), headers, body }
@@ -68,7 +85,33 @@ function installFetchErrorInterceptor(nativeFetch) {
     const requestOptions = isRequest ? undefined : options
 
     return nativeFetch(requestInput, requestOptions)
-      .then((response) => {
+      .then(async (response) => {
+        if (
+          response.status === 401 &&
+          configState.enable_auth !== false &&
+          !isAuthEndpoint &&
+          url.includes('/api/') &&
+          !(init && init.skipAuthRefresh) &&
+          !silent
+        ) {
+          const refreshed = await refreshSession()
+          if (refreshed) {
+            const retryHeaders = new Headers(headers)
+            retryHeaders.set('Authorization', `Bearer ${getAccessToken()}`)
+            const retryOptions = { ...options, headers: retryHeaders }
+            return nativeFetch(
+              isRequest ? new Request(input, retryOptions) : input,
+              isRequest ? undefined : retryOptions,
+            )
+          }
+          clearSession()
+          if (
+            typeof window !== 'undefined' &&
+            !window.location.pathname.startsWith('/login')
+          ) {
+            window.location.assign('/login')
+          }
+        }
         if (!response.ok && !silent) {
           reportHttpError(response)
         }
@@ -88,6 +131,9 @@ function installFetchErrorInterceptor(nativeFetch) {
 if (!window.__llmEnvelopeFetchInstalled) {
   window.__llmEnvelopeFetchInstalled = true
   const nativeFetch = window.fetch.bind(window)
+  // Expose the pristine fetch so the auth module can call /auth/* without the
+  // envelope wrapping or the 401-refresh recursion below.
+  window.__nativeFetch = nativeFetch
   window.fetch = installFetchErrorInterceptor(nativeFetch)
 }
 
@@ -100,4 +146,5 @@ if (!window.__unhandledRejectionToastInstalled) {
   })
 }
 
+loadSession()
 createApp(App).use(router).mount('#app')

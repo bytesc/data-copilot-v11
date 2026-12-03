@@ -17,6 +17,11 @@ FLUSH PRIVILEGES;
 -- System database (must match mysql_sys).
 CREATE DATABASE IF NOT EXISTS data_copilot_v10_land_sys DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
+-- Auth database (sensitive identity data; matches authserver/config.yaml auth_mysql).
+-- Tables (auth_user / refresh_token / admin_audit) are created by authserver on
+-- startup; only the database itself is bootstrapped here.
+CREATE DATABASE IF NOT EXISTS data_copilot_v10_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 USE data_copilot_v10_land_sys;
 
 CREATE TABLE IF NOT EXISTS `session_operation_log` (
@@ -141,6 +146,19 @@ CREATE TABLE IF NOT EXISTS `brief_info` (
   `attr` TEXT NOT NULL COMMENT '属性名称',
   `value` LONGTEXT COMMENT '属性值'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='简要信息表';
+
+-- General (non-sensitive) user profile; keyed by uid shared with the auth DB.
+CREATE TABLE IF NOT EXISTS `user_profile` (
+  `uid` VARCHAR(36) NOT NULL COMMENT '全局用户ID(与auth库auth_user.uid同值)',
+  `display_name` VARCHAR(64) COMMENT '显示名',
+  `description` VARCHAR(512) COMMENT '描述',
+  `gender` VARCHAR(16) COMMENT '性别',
+  `birthday` VARCHAR(32) COMMENT '生日',
+  `avatar` VARCHAR(512) COMMENT '头像URL',
+  `created_at` DATETIME COMMENT '创建时间',
+  `updated_at` DATETIME COMMENT '更新时间',
+  PRIMARY KEY (`uid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户一般信息表';
 
 -- Idempotent seed: insert each attr only when it is not present yet, so
 -- re-running this script does not create duplicate rows (the table has no key).

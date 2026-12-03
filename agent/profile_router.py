@@ -1,0 +1,41 @@
+"""Self-service profile endpoints (general user info in the system database).
+
+Identity fields (username/email/password) live in the auth database and are
+managed by authserver; these endpoints only touch the local ``user_profile``
+row keyed by the caller's uid taken from the verified token.
+"""
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from data_access.user_profile_db import ensure_profile, update_profile
+from utils.auth import Principal, require_user
+
+router = APIRouter()
+
+
+class ProfileUpdate(BaseModel):
+    display_name: Optional[str] = None
+    description: Optional[str] = None
+    gender: Optional[str] = None
+    birthday: Optional[str] = None
+    avatar: Optional[str] = None
+
+
+@router.get("/api/profile/")
+def get_my_profile(principal: Principal = Depends(require_user)):
+    return ensure_profile(principal.uid)
+
+
+@router.put("/api/profile/")
+def update_my_profile(entry: ProfileUpdate, principal: Principal = Depends(require_user)):
+    updates = {
+        key: value
+        for key, value in entry.model_dump().items()
+        if value is not None
+    }
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    return update_profile(principal.uid, updates)

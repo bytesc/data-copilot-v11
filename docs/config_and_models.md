@@ -91,6 +91,14 @@ enable_web_search: true       # 联网搜索
 enable_fetch_url: true        # 网页内容抓取
 enable_web_access_log: true    # 记录 web_search / fetch_webpage 调用到系统库 web_access_log 表（session_id、关键词/URL、成功与否、耗时、结果 JSON）
 enable_edit: true             # 数据/知识编辑（设为 false 时前端隐藏 Data、Knowledge 页面，后端对应接口返回 403）
+enable_auth: true             # 鉴权总开关：true 时编辑类接口需 admin 登录；false 回退旧行为（仅受 enable_edit 控制）
+auth:                         # 鉴权服务集成（enable_auth=true 时四项均为必填）
+  base_url: "http://127.0.0.1:9000"                       # authserver 地址（内部调用）
+  jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"  # 公钥集（本地验签）
+  issuer: "data-copilot-auth"
+  audience: "data-copilot-api"
+  service_token_file: "auth_service_token.txt"            # 与 authserver 共享的内部凭证
+  timeout: 5                                              # 内部调用超时（秒）
 max_steps: 999                # 前端 Agent 循环步数上限（0 表示不限制；由前端按本值控制，后端仅返回该配置）
 enable_code_sandbox: true     # LLM 生成代码是否走沙箱子进程（true，推荐）；false=主进程直接 exec（旧行为，无隔离）
 image_downsample: "except_observe"  # 多模态图片降采样策略：all=所有阶段降；except_observe=除 observe 阶段外都降（默认）；generated_only=只降上一次代码执行生成的图片，select/上传的图片不降；none=全部不降
@@ -138,6 +146,18 @@ enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（�
 > `SELECT` 覆盖查询与 `SHOW TABLES/COLUMNS`，`SHOW VIEW` 覆盖视图定义（`SHOW CREATE VIEW`）。
 
 **单一来源**：以上配置项**只**来自本文件，主进程不读取任何环境变量；唯一例外是**沙箱子进程的配置路径**可由环境变量 `CODE_EXEC_CONFIG` 覆盖（由 `config/get_config.py` 读取、`sandbox/executor.py` 每次执行前注入并指向临时生成的瘦身配置；主进程从不设置它，详见 `docs/code_execution_sandbox.md`）。`static_path`、`server_host`/`server_port`、`mysql*` 等如需变更，请直接修改本文件并重启（Docker 部署需重建镜像）。
+
+### 认证鉴权（`enable_auth` / `auth`）
+
+- **令牌模型**：authserver 用私钥签发 **RS256** JWT（`access_ttl` 默认 900s，`refresh_ttl` 默认 604800s）。
+  主后端只持公钥（`jwks_url`），本地验签；不接触鉴权库。
+- **数据分离**：敏感身份信息（用户名/邮箱/口令/角色/状态）只在 authserver 的 `auth_mysql` 库；
+  一般信息（`user_profile`：display_name/description/gender/birthday/avatar）在主后端系统库 `mysql_sys`，
+  用 **uid** 关联（跨库无外键，可能在**不同主机**，故不做 JOIN）。
+- **`enable_auth=false`**：主后端不验签、`/api/profile` 与 `/api/admin/*` 不可用（401），编辑类仅受 `enable_edit` 控制——用于回退。
+- **校验**：`enable_auth=true` 时 `auth.base_url`/`jwks_url`/`issuer`/`audience`/`service_token_file` 缺失会**中止启动**（`config/get_config.py`）。
+- **吊销**：停用/改密/改角色使 `token_version+1`；主后端对编辑类请求缓存 45s 校验 `token_version`/`status`，authserver 不可达时 fail-open（token 密钥仍已验签，风险由短 TTL 兜底）。
+- **authserver 自身配置**：独立文件 `authserver/config.yaml`（含 `auth_mysql`、`jwt.*`、`bootstrap_admin`、`login_max_failures`），详见 [`authserver/README.md`](../authserver/README.md)。
 
 ### LLM 代码执行沙箱 `config/sandbox.yaml`
 
@@ -190,14 +210,16 @@ network:              # 运行期网络白名单（子进程 audit hook）
 ```env
 VITE_API_BASE=/api
 DEV_PROXY_TARGET=http://127.0.0.1:8008
+DEV_AUTH_TARGET=http://127.0.0.1:9000
 ```
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
 | `VITE_API_BASE` | `/api` | API 路径前缀（`VITE_` 前缀会被注入到客户端产物） |
 | `DEV_PROXY_TARGET` | `http://127.0.0.1:8008` | **仅** `npm run dev` 的 Vite 反向代理目标；非 `VITE_` 前缀，不注入客户端。可用同名进程环境变量覆盖（容器内 dev 用，见 [`../vue-front/docker.md`](../vue-front/docker.md) 的 `Dockerfile.dev`） |
+| `DEV_AUTH_TARGET` | `http://127.0.0.1:9000` | **仅** `npm run dev` 时 `/auth/*` 的反代目标（authserver）；非 `VITE_` 前缀，不注入客户端 |
 
-`vite.config.js` 将 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs` 代理到 `DEV_PROXY_TARGET`
+`vite.config.js` 将 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs` 代理到 `DEV_PROXY_TARGET`，`/auth` 代理到 `DEV_AUTH_TARGET`
 指定的后端。生产环境由 `front.py` 或 nginx 承担相同代理职责，浏览器端一律使用**同源相对
 地址**（`window.location.origin`），因此**不会把后端地址固化进产物**，无需为不同服务器重新构建。
 后端生成的绝对 URL（文档下载链接、聊天正文中的图表图片、交互图/CSV 链接、静态地图等）由后端
@@ -549,6 +571,7 @@ created_at   DATETIME      -- 记录时间
 | `/upload-csv` | 同上 |
 | `/upload-txt` | 同上 |
 | `/tmp_imgs` | 同上 |
+| `/auth` | `DEV_AUTH_TARGET`（authserver，默认 `http://127.0.0.1:9000`）|
 
 路径别名: `@` → `./src`
 

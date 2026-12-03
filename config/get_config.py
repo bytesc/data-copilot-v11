@@ -97,6 +97,20 @@ def _validate_config(cfg, path=_CONFIG_PATH):
                             f"llm_models[{index}].{field} must be a non-empty string"
                         )
 
+        # When auth is enabled, the auth block is structural: without it the
+        # backend cannot verify tokens or reach the authserver.
+        if cfg.get("enable_auth", True):
+            auth = cfg.get("auth")
+            if not isinstance(auth, dict):
+                problems.append("'auth' must be a mapping when enable_auth is true")
+            else:
+                for field in ("jwks_url", "issuer", "audience", "service_token_file"):
+                    if not _is_nonempty_str(auth.get(field)):
+                        problems.append(
+                            f"'auth.{field}' must be a non-empty string "
+                            "(required while enable_auth is true)"
+                        )
+
     if problems:
         message = (
             f"Invalid configuration in '{path}':\n  - " + "\n  - ".join(problems)
@@ -130,6 +144,7 @@ _OPTIONAL_SPECS = {
     "enable_fetch_url": ("bool", True),
     "enable_target_knowledge": ("bool", False),
     "enable_edit": ("bool", True),
+    "enable_auth": ("bool", True),
     "enable_code_sandbox": ("bool", True),
     "enable_llm_log": ("bool", True),
     "enable_llm_tph_limit": ("bool", False),

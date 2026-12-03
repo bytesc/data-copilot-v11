@@ -23,6 +23,7 @@ Base URL: `http://<host>:8008`
 - [文件上传](#8-文件上传)
 - [注释管理](#9-注释管理)
 - [通用错误响应](#10-通用错误响应)
+- [认证与用户](#11-认证与用户)
 
 ---
 
@@ -41,6 +42,10 @@ Base URL: `http://<host>:8008`
   "enable_fetch_url": true,
   "enable_target_knowledge": false,
   "enable_edit": true,
+  "enable_auth": true,
+  "role": "admin",
+  "is_admin": true,
+  "username": "admin",
   "max_steps": 99,
   "models": [
     {
@@ -75,6 +80,9 @@ Base URL: `http://<host>:8008`
 > **`models`** 按 `config/config.yaml` 的 `llm_models` 全量返回（上例仅列出前两个，实际还包含 `glm-5.3-flash`、`glm-5.3-flashx`）；默认（第一个）模型为 `deepseek-v4.1-flash`。
 
 > **`enable_edit`**: 设为 `false` 时，数据管理（`/api/db-overview/`、删表、数据/注释导出、注释编辑、上传）与系统知识管理（`/api/sys-knowledge/*`）等接口全部返回 `403`；前端同时隐藏 Data、Knowledge 页面并拦截其路由。
+> **启用鉴权后为"有效值"**：`enable_edit = 配置开关 && 调用者是 admin`。匿名/普通用户看到 `false`，用于前端一致地隐藏编辑入口。
+
+> **`enable_auth` / `role` / `is_admin` / `username`**（鉴权相关，新增）：`enable_auth` 为部署总开关；`role` 为 `admin`/`user`/`anonymous`（无有效 token 时为 `anonymous`）；`is_admin` 为布尔；`username` 为当前用户名（匿名时空串）。后端据请求的 `Authorization: Bearer <access_token>` 判断。
 
 > **`max_steps`**: 前端 Agent 循环的步数上限（取自 `config/config.yaml` 的 `max_steps`，`0` 表示不限制）。前端据此在步数超限时暂停该轮（等同 Interrupt），配置注释见 `config/config.yaml`。
 
@@ -974,11 +982,87 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | 状态码 | 含义 |
 |--------|------|
 | 400 | 请求参数错误（如 sys-knowledge PUT 未提供任何字段、上传非 CSV/空文件）；JSON `POST/PUT/PATCH` 缺少 `{meta, data}` 信封也返回 400（`code` 为 `envelope_required`，见文首说明） |
-| 403 | 功能被配置禁用（`enable_edit=false` 时数据/知识管理接口） |
+| 401 | 需要登录（`code: unauthorized`）。编辑类接口在 `enable_auth=true` 时要求携带有效 Bearer token |
+| 403 | 无权限或功能被禁用：`enable_edit=false` 时数据/知识管理接口；或 `enable_auth=true` 时非 admin 访问编辑类接口（`code: forbidden`） |
 | 404 | 资源不存在 |
 | 409 | 资源冲突（如键已存在）|
 | 413 | 上传文件超过大小上限（见「文件上传」的「上传大小限制」） |
 | 429 | LLM 每小时 token 总量达到上限（`enable_llm_tph_limit` 开启时，仅对调用 LLM 的接口；响应体 `{"error": "...", "code": "llm_tph_limit"}`） |
 | 500 | 服务器内部错误 |
-| 502 | 代理连接后端失败（仅 front.py） |
-| 503 | 只读数据库未配置（`mysql_readonly` 缺失时 `/api/exe-sql/`） |
+| 502 | 代理连接后端失败（仅 front.py）；或主后端调用 authserver 失败 |
+| 503 | 只读数据库未配置（`mysql_readonly` 缺失时 `/api/exe-sql/`）；或鉴权服务未配置/不可达（用户管理聚合） |
+
+---
+
+## 11. 认证与用户
+
+认证由**独立的 authserver**（默认 `:9000`）提供，网关（nginx / front.py）把 `/auth/*` 反代到它。
+它用私钥签发 **RS256** JWT，主后端只持公钥（`GET /auth/.well-known/jwks.json`）本地验签。
+**敏感信息**（用户名/邮箱/口令哈希/角色/状态）只在 authserver 的鉴权库；
+**一般信息**（显示名/性别/生日/描述）在主后端系统库 `user_profile`，用 **uid** 关联。
+
+### 令牌模型
+
+- `access_token`：JWT，默认 **15 分钟**，放 `localStorage`，每次请求带 `Authorization: Bearer <access_token>`。
+- `refresh_token`：不透明串，默认 **7 天**，放 `localStorage`，用于换新 access（**轮换**，旧 refresh 即刻失效）。
+- 停用/改密/改角色会 `token_version+1` 并吊销 refresh；主后端对**编辑类**请求做吊销校验（缓存 45s）。
+
+### 公开认证端点（`/auth/*`，由 authserver 处理）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/auth/register` | 自助注册（role=user，注册即登录）。`{username,email,password}` |
+| POST | `/auth/login` | 登录。`{username(或 email),password}` |
+| POST | `/auth/refresh` | 刷新。`{refresh_token}` → 新 access + 新 refresh |
+| POST | `/auth/logout` | 登出。`{refresh_token}` |
+| GET | `/auth/me` | 当前用户（需 Bearer） |
+| POST | `/auth/change-password` | 自助改密（需 Bearer）。`{old_password,new_password}` |
+| GET | `/auth/.well-known/jwks.json` | 公钥集 |
+| GET | `/health` | 健康检查 |
+
+登录/注册/刷新返回：
+
+```json
+{
+  "access_token": "eyJ...",
+  "refresh_token": "xxxxx",
+  "token_type": "Bearer",
+  "expires_in": 900,
+  "user": {"uid": "...", "username": "alice", "email": "a@x.com", "role": "user", "must_change_password": 0}
+}
+```
+
+错误：`401`（用户名或口令错误 / token 无效）、`403`（账号被停用）、`409`（用户名或邮箱已存在）、`429`（登录失败过多被锁定）、`400`（口令过短）。
+
+### 本人资料（主后端，需登录）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/api/profile/` | 返回本人 `user_profile`（不存在则懒创建空行） |
+| PUT | `/api/profile/` | 更新 `display_name`/`description`/`gender`/`birthday`/`avatar`（信封内 `data`） |
+
+### 用户管理（主后端，需 **admin**；聚合 authserver + `user_profile`）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/api/admin/users/?query=&role=&limit=` | 列出用户（身份字段 + profile 字段合并） |
+| GET | `/api/admin/users/{uid}` | 单用户详情 |
+| POST | `/api/admin/users/` | 建用户（身份字段透传 authserver；profile 字段本地写） |
+| PATCH | `/api/admin/users/{uid}` | 改用户（身份字段→authserver；profile 字段→本地） |
+| DELETE | `/api/admin/users/{uid}` | 删用户（同时删本地 profile） |
+| POST | `/api/admin/users/{uid}/password` | 重置口令（标记首登改密） |
+| POST | `/api/admin/users/{uid}/status` | 启停（`active`/`disabled`） |
+| POST | `/api/admin/users/{uid}/role` | 改角色（`user`/`admin`） |
+
+> 非 admin 访问上述任一接口返回 `403`（`code: forbidden`），未登录返回 `401`（`code: unauthorized`）。
+
+### 访问控制小结
+
+| 能力 | 匿名 | user | admin |
+|------|:----:|:----:|:-----:|
+| Chat / Agent 流 / 只读查数 / 会话列表与历史 | ✅ | ✅ | ✅ |
+| 本人资料 `/api/profile/` | ❌ | ✅ | ✅ |
+| 编辑类（db-overview、删表、导出、注释、上传、`/api/sys-knowledge/*`、`/api/admin/*`） | ❌ | ❌ | ✅ |
+
+> 编辑类接口的前缀清单（`utils/auth.py` 的 `_EDIT_PATH_PREFIXES`）由中间件统一强制 admin；
+> 与 `enable_edit` 配置总开关叠加（两者都为真才放行）。

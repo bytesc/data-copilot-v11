@@ -26,6 +26,7 @@
 - **MCP 外部工具集成**：通过 Model Context Protocol 连接外部 MCP 服务器，扩展 LLM 能力边界（如调用外部 API、访问第三方服务）
 - **全链路可观测**：每一步 LLM 调用、代码执行、结果均记录到数据库，支持会话回溯
 - **SSE 实时流式**：生成代码、执行结果、规划更新实时推送到前端
+- **登录与权限（非对称 token）**：匿名/登录用户均可 Chat；数据/知识编辑与用户管理仅 **admin**。由独立 **authserver** 用 RS256 私钥签发 token，主后端只持公钥验签；敏感信息（用户名/邮箱/口令）存鉴权库，一般信息（性别/生日/描述）存系统库 `user_profile`，按 **uid** 关联
 
 ## 技术架构
 
@@ -58,7 +59,8 @@
 | **函数图谱** | 预定义工具函数（SQL 查询、图表绘制、数据分析、地图/地理查询、HDB 预测等），LLM 动态选择组合 |
 | **知识库** | 多源知识：业务规则（DB + 文件）、查询指南、思维策略、代码范例、数据库摘要 |
 | **代码引擎** | 生成 Python 代码 → 一次性隔离沙箱子进程执行（默认，`enable_code_sandbox`）→ 结果流式返回 |
-| **数据库层** | 用户数据 DB（MySQL）+ 系统 DB（会话日志、知识库、操作审计） |
+| **数据库层** | 用户数据 DB（MySQL）+ 系统 DB（会话日志、知识库、操作审计、`user_profile`）+ 鉴权 DB（敏感身份信息，独立 authserver） |
+| **鉴权服务** | 独立 authserver：RS256 签发/公钥 JWKS 验签，登录/注册/刷新/登出，admin 用户管理；主后端仅持公钥 |
 | **文档生成器** | 大纲规划 → 逐节生成 → 多格式导出（MD/DOCX/PDF） |
 | **前端** | Vue 3 + Vite，SSE 流式渲染，T-A-A-O 状态机 |
 
@@ -189,6 +191,13 @@ enable_web_search: true       # 联网搜索
 enable_fetch_url: true        # 网页内容抓取
 enable_web_access_log: true   # 记录 web_search / fetch_webpage 调用到系统库 web_access_log 表（session_id、关键词/URL、成功与否、耗时、结果 JSON）
 enable_edit: true             # 数据/知识管理页（设为 false 时前端隐藏 Data、Knowledge 页面，后端对应接口返回 403）
+enable_auth: true             # 鉴权总开关：编辑类接口需 admin 登录；false 回退旧行为（仅 enable_edit 控制）
+auth:                         # 鉴权服务集成（enable_auth=true 时必填）
+  base_url: "http://127.0.0.1:9000"
+  jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"
+  issuer: "data-copilot-auth"
+  audience: "data-copilot-api"
+  service_token_file: "auth_service_token.txt"   # 与 authserver 共享（.gitignore）
 max_steps: 999                # 前端 Agent 循环步数上限（0 表示不限制；由前端按本值控制，后端仅返回该配置）
 enable_code_sandbox: true     # LLM 生成代码走沙箱子进程（推荐）；false=主进程直接 exec（旧行为，无隔离）
 enable_perf_log: true         # 写接口性能指标到 perf_log.csv
@@ -252,6 +261,19 @@ DEV_PROXY_TARGET=http://127.0.0.1:8008
 - [OpenAI](https://platform.openai.com/)
 
 
+### 启动鉴权服务（authserver）
+
+鉴权服务是独立进程，需与后端一起运行。首次启动自动生成 RS256 密钥、在鉴权库建表、并按
+`authserver/config.yaml` 的 `bootstrap_admin` 建一个首登强制改密的 admin。详见
+[`authserver/README.md`](authserver/README.md)。
+
+```bash
+cd authserver && pip install -r requirements.txt && python server.py   # 监听 :9000
+```
+
+> 共享凭证 `auth_service_token.txt`（仓库根目录）须与 `authserver/auth_service_token.txt` 内容一致。
+> 临时关闭鉴权：`config/config.yaml` 设 `enable_auth: false`。
+
 ### 启动
 
 ```bash
@@ -292,6 +314,7 @@ Docker 部署请见 [`docs/deployment.md`](docs/deployment.md)。
 | [`docs/how_to_add_function.md`](docs/how_to_add_function.md) | 新增 Function 开发指南 |
 | [`docs/how_to_write_brief.md`](docs/how_to_write_brief.md) | 编写 Brief Info 规范 |
 | [`docs/how_to_modify_db_and_knowledge.md`](docs/how_to_modify_db_and_knowledge.md) | 数据库与知识库修改说明 |
+| [`authserver/README.md`](authserver/README.md) | 独立鉴权服务：RS256 token 签发、JWKS 公钥、登录/注册/刷新、admin 用户管理 |
 | [`vue-front/README.md`](vue-front/README.md) | Vue 前端开发与构建说明 |
 | [`vue-front/docker.md`](vue-front/docker.md) | 前端 Docker 部署 |
 | [`mcpserver/README.md`](mcpserver/README.md) | MCP 测试服务器说明 |

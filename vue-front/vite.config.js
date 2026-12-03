@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
   // loadEnv applies process.env after .env files, so the containerized dev
   // workflow (Dockerfile.dev) overrides the baked value with
   // `-e DEV_PROXY_TARGET=http://host.docker.internal:8008`.
-  const env = loadEnv(mode, process.cwd(), ['VITE_', 'DEV_PROXY_TARGET'])
+  const env = loadEnv(mode, process.cwd(), ['VITE_', 'DEV_PROXY_TARGET', 'DEV_AUTH_TARGET'])
   const serverTarget = env.DEV_PROXY_TARGET
 
   return {
@@ -26,6 +26,12 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': {
           target: serverTarget,
+          changeOrigin: true,
+        },
+        // Auth service runs on its own port; DEV_AUTH_TARGET is a non-VITE_
+        // variable (like DEV_PROXY_TARGET) so it is not baked into the bundle.
+        '/auth': {
+          target: env.DEV_AUTH_TARGET || 'http://127.0.0.1:9000',
           changeOrigin: true,
         },
         '/upload-csv': {

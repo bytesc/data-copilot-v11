@@ -35,3 +35,6 @@ agent/tools/base_knowledge/knowledge_docs/*.txt
 .kilo
 # Perf log
 perf_log.csv
+
+# Auth service shared credential (backend <-> authserver); keep out of VCS
+auth_service_token.txt

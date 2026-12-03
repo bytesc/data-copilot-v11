@@ -1,0 +1,175 @@
+"""Admin user management (aggregated across the auth and system databases).
+
+Identity fields (username/email/password/role/status) are owned by authserver;
+general profile fields live locally in ``user_profile``. Because the two
+databases may sit on different hosts, they cannot be joined — this router merges
+them in application code, keyed by uid, and presents a single admin API.
+"""
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+
+from data_access.user_profile_db import delete_profile, get_profile, update_profile
+from utils import auth_client
+from utils.auth import require_admin
+from utils.auth_client import AuthServiceError
+
+router = APIRouter(dependencies=[Depends(require_admin)])
+
+_IDENTITY_FIELDS = ("username", "email", "role", "status")
+_PROFILE_FIELDS = ("display_name", "description", "gender", "birthday", "avatar")
+
+
+class AdminCreateUser(BaseModel):
+    username: str
+    email: str
+    password: str
+    role: str = "user"
+    display_name: Optional[str] = None
+    description: Optional[str] = None
+    gender: Optional[str] = None
+    birthday: Optional[str] = None
+    avatar: Optional[str] = None
+
+
+class AdminUserUpdate(BaseModel):
+    username: Optional[str] = None
+    email: Optional[str] = None
+    role: Optional[str] = None
+    status: Optional[str] = None
+    display_name: Optional[str] = None
+    description: Optional[str] = None
+    gender: Optional[str] = None
+    birthday: Optional[str] = None
+    avatar: Optional[str] = None
+
+
+class PasswordReset(BaseModel):
+    password: str
+
+
+class StatusChange(BaseModel):
+    status: str
+
+
+class RoleChange(BaseModel):
+    role: str
+
+
+def _merge(user):
+    if not user:
+        return user
+    uid = user.get("uid")
+    profile = get_profile(uid) or {}
+    merged = dict(user)
+    for field in _PROFILE_FIELDS:
+        merged[field] = profile.get(field)
+    return merged
+
+
+def _service_http_error(exc: AuthServiceError) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.get("/api/admin/users/")
+async def list_users(
+    query: str = Query(""),
+    role: str = Query(""),
+    limit: int = Query(200),
+):
+    try:
+        users = await auth_client.list_users(query=query, role=role, limit=limit)
+    except AuthServiceError as exc:
+        raise _service_http_error(exc)
+    return {"users": [_merge(u) for u in users]}
+
+
+@router.get("/api/admin/users/{uid}")
+async def get_user(uid: str):
+    try:
+        user = await auth_client.get_user(uid)
+    except AuthServiceError as exc:
+        raise _service_http_error(exc)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return _merge(user)
+
+
+@router.post("/api/admin/users/")
+async def create_user(entry: AdminCreateUser):
+    try:
+        user = await auth_client.create_user(
+            entry.username, entry.email, entry.password, entry.role
+        )
+    except AuthServiceError as exc:
+        raise _service_http_error(exc)
+    profile = {
+        field: getattr(entry, field)
+        for field in _PROFILE_FIELDS
+        if getattr(entry, field, None) is not None
+    }
+    if profile:
+        update_profile(user.get("uid"), profile)
+    return _merge(user)
+
+
+@router.patch("/api/admin/users/{uid}")
+async def update_user(uid: str, entry: AdminUserUpdate):
+    dump = entry.model_dump()
+    identity = {k: v for k, v in dump.items() if k in _IDENTITY_FIELDS and v is not None}
+    profile = {k: v for k, v in dump.items() if k in _PROFILE_FIELDS and v is not None}
+    if not identity and not profile:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    user = None
+    if identity:
+        try:
+            user = await auth_client.update_user(uid, identity)
+        except AuthServiceError as exc:
+            raise _service_http_error(exc)
+    if profile:
+        update_profile(uid, profile)
+    if user is None:
+        try:
+            user = await auth_client.get_user(uid)
+        except AuthServiceError as exc:
+            raise _service_http_error(exc)
+    return _merge(user)
+
+
+@router.delete("/api/admin/users/{uid}")
+async def delete_user(uid: str):
+    try:
+        await auth_client.delete_user(uid)
+    except AuthServiceError as exc:
+        raise _service_http_error(exc)
+    delete_profile(uid)
+    return {"deleted": True, "uid": uid}
+
+
+@router.post("/api/admin/users/{uid}/password")
+async def reset_password(uid: str, entry: PasswordReset):
+    try:
+        await auth_client.reset_password(uid, entry.password)
+    except AuthServiceError as exc:
+        raise _service_http_error(exc)
+    return {"reset": True, "uid": uid}
+
+
+@router.post("/api/admin/users/{uid}/status")
+async def set_status(uid: str, entry: StatusChange):
+    try:
+        user = await auth_client.set_status(uid, entry.status)
+    except AuthServiceError as exc:
+        raise _service_http_error(exc)
+    return _merge(user)
+
+
+@router.post("/api/admin/users/{uid}/role")
+async def set_role(uid: str, entry: RoleChange):
+    try:
+        user = await auth_client.set_role(uid, entry.role)
+    except AuthServiceError as exc:
+        raise _service_http_error(exc)
+    return _merge(user)

@@ -20,6 +20,20 @@
         <router-link to="/tools" class="nav-link" active-class="nav-link-active">
           <span class="nav-icon">🔧</span> Tools
         </router-link>
+        <router-link v-if="admin" to="/users" class="nav-link" active-class="nav-link-active">
+          <span class="nav-icon">👥</span> Users
+        </router-link>
+      </div>
+      <div v-if="authEnabled" class="nav-account">
+        <template v-if="authenticated">
+          <router-link to="/profile" class="nav-link" active-class="nav-link-active">
+            <span class="nav-icon">👤</span> {{ username || 'Profile' }}
+          </router-link>
+          <button class="nav-link nav-btn" @click="onLogout">Logout</button>
+        </template>
+        <router-link v-else to="/login" class="nav-link" active-class="nav-link-active">
+          <span class="nav-icon">🔑</span> Login
+        </router-link>
       </div>
     </nav>
 
@@ -44,14 +58,27 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { configState, loadConfig } from '@/utils/config.js'
+import { useRouter } from 'vue-router'
+import { configState, loadConfig, reloadConfig } from '@/utils/config.js'
+import { authState, isAuthenticated, isAdmin, logout } from '@/utils/auth.js'
 import IcpArea from '@/components/IcpArea.vue'
 import ToastHost from '@/components/ToastHost.vue'
 
+const router = useRouter()
 const isDark = ref(true)
 
 const enableBaseKnowledge = computed(() => configState.enable_base_knowledge)
 const enableEdit = computed(() => configState.enable_edit)
+const authenticated = computed(() => isAuthenticated())
+const admin = computed(() => isAdmin())
+const username = computed(() => authState.user?.username || '')
+const authEnabled = computed(() => configState.enable_auth !== false)
+
+async function onLogout() {
+  await logout()
+  await reloadConfig()
+  router.replace('/')
+}
 
 function applyTheme() {
   const theme = isDark.value ? 'dark' : 'light'
@@ -143,6 +170,20 @@ onMounted(async () => {
 
 .nav-icon {
   font-size: 14px;
+}
+
+.nav-account {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.nav-btn {
+  background: none;
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
 }
 
 .page-content {

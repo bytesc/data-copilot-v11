@@ -7,6 +7,10 @@ export const configState = reactive({
   enable_fetch_url: true,
   enable_target_knowledge: false,
   enable_edit: true,
+  enable_auth: true,
+  role: 'anonymous',
+  is_admin: false,
+  username: '',
   models: [],
   current_model: '',
   current_reasoning_effort: '',
@@ -202,6 +206,12 @@ export async function loadConfig() {
   } finally {
     _loadPromise = null
   }
+}
+
+export async function reloadConfig() {
+  configState._loaded = false
+  _loadPromise = null
+  return loadConfig()
 }
 
 export const enableEdit = () => configState.enable_edit

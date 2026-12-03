@@ -35,6 +35,12 @@ from utils.get_config import config_data
 from utils.image_ingest import ingest_uploaded_images
 from utils.column_ddl import build_column_comment_sql, build_table_comment_sql
 from utils.sql_safety import quote_ident as _sql_quote_ident
+from utils.auth import (
+    authenticate,
+    auth_enabled,
+    bearer_token,
+    is_edit_path,
+)
 
 from agent.agent import  generate_and_execute_stream, get_db
 from utils.process_file import process_file_content
@@ -138,6 +144,7 @@ from data_access.code_guide_db import create_code_guide_table
 from data_access.graph_code_guide_db import create_graph_code_guide_table
 from data_access.think_guide_db import create_think_guide_table
 from data_access.brief_info_db import create_brief_info_table, init_brief_info
+from data_access.user_profile_db import create_user_profile_table
 
 create_session_log_table()
 create_observe_log_tables()
@@ -146,6 +153,7 @@ create_llm_log_table()
 create_web_access_log_table()
 create_db_query_guide_table()
 create_brief_info_table()
+create_user_profile_table()
 init_brief_info()
 if _ENABLE_BASE_KNOWLEDGE:
     create_base_knowledge_table()
@@ -373,6 +381,33 @@ async def enforce_llm_tph_limit(request: Request, call_next):
     return await call_next(request)
 
 
+@app.middleware("http")
+async def enforce_admin_on_edit_paths(request: Request, call_next):
+    """Require an admin principal for every edit-class interface.
+
+    With auth enabled, all endpoints that the project already gates behind
+    ``enable_edit`` (data/comment/knowledge editing, uploads, user management)
+    additionally require ``role == admin``. Chat and read-only query endpoints
+    are intentionally left anonymous. The revocation check
+    (``token_version``/``status``) runs here so disabling an admin takes effect
+    within the cached TTL rather than at token expiry.
+    """
+    if auth_enabled() and is_edit_path(request.url.path):
+        token = bearer_token(request.headers.get("authorization"))
+        principal = await run_in_threadpool(authenticate, token, True)
+        if principal is None:
+            return JSONResponse(
+                status_code=401,
+                content={"error": "Authentication required", "code": "unauthorized"},
+            )
+        if not principal.is_admin:
+            return JSONResponse(
+                status_code=403,
+                content={"error": "Admin privilege required", "code": "forbidden"},
+            )
+    return await call_next(request)
+
+
 import logging
 import traceback
 
@@ -479,14 +514,31 @@ class ReviewInput(BaseModel):
 
 
 @app.get("/api/config")
-async def get_config():
+async def get_config(request: Request):
+    # ``enable_edit`` is the EFFECTIVE value for the caller.
+    #   - auth ON : deployment toggle AND an admin principal. Anonymous/non-admin
+    #               callers see false so the frontend hides edit navigation.
+    #   - auth OFF: revert to the original behavior — edit is governed only by
+    #               the ``enable_edit`` deployment toggle (everyone is a guest).
+    principal = authenticate(bearer_token(request.headers.get("authorization")))
+    is_admin = bool(principal and principal.is_admin)
+    if auth_enabled():
+        effective_edit = _ENABLE_EDIT and is_admin
+        role = principal.role if principal else "anonymous"
+    else:
+        effective_edit = _ENABLE_EDIT
+        role = "guest"
     return JSONResponse(content={
         "enable_mcp": config_data.get("enable_mcp", True),
         "enable_base_knowledge": config_data.get("enable_base_knowledge", True),
         "enable_web_search": config_data.get("enable_web_search", True),
         "enable_fetch_url": config_data.get("enable_fetch_url", True),
         "enable_target_knowledge": config_data.get("enable_target_knowledge", False),
-        "enable_edit": _ENABLE_EDIT,
+        "enable_edit": effective_edit,
+        "enable_auth": auth_enabled(),
+        "role": role,
+        "is_admin": is_admin,
+        "username": principal.username if principal else "",
         "models": list_model_configs(),
         "current_model": get_current_model_id(),
         "current_reasoning_effort": get_current_reasoning_effort(),
@@ -1183,12 +1235,16 @@ from agent.observe import router as observe_router
 from agent.action import router as action_router
 from agent.document_generator import router as document_router
 from agent.sys_knowledge_router import router as sys_knowledge_router
+from agent.profile_router import router as profile_router
+from agent.admin_users_router import router as admin_users_router
 app.include_router(think_router)
 app.include_router(act_router)
 app.include_router(observe_router)
 app.include_router(action_router)
 app.include_router(document_router)
 app.include_router(sys_knowledge_router)
+app.include_router(profile_router)
+app.include_router(admin_users_router)
 
 
 def _check_mcp_servers():
