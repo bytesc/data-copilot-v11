@@ -8,6 +8,8 @@ from sqlalchemy.dialects.mysql import LONGTEXT
 
 from config.get_config import config_data
 from data_access.sys_db_conn import sys_engine
+from utils.db_schema import ensure_column
+from utils.request_context import get_current_uid
 
 
 metadata = MetaData()
@@ -16,6 +18,7 @@ llm_log = Table(
     "llm_log", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("session_id", String(255), comment="会话ID（可能为空）"),
+    Column("uid", String(36), index=True, comment="所属用户uid(游客/旧数据为NULL)"),
     Column("input", LONGTEXT, comment="输入消息(JSON字符串，已去除图片base64)"),
     Column("output", LONGTEXT, comment="输出文本"),
     Column("prompt_tokens", Integer, comment="prompt token数"),
@@ -39,6 +42,7 @@ def create_llm_log_table():
     if sys_engine is None:
         return
     metadata.create_all(sys_engine)
+    ensure_column(sys_engine, "llm_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
     _ensure_created_at_index()
 
 
@@ -183,6 +187,7 @@ def record_llm_call(session_id=None, input_json="", output="", usage=None,
             conn.execute(
                 insert(llm_log).values(
                     session_id=session_id or None,
+                    uid=get_current_uid(),
                     input=input_json or "",
                     output=output or "",
                     prompt_tokens=_usage_value(usage, "prompt_tokens"),

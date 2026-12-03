@@ -9,6 +9,7 @@ from sqlalchemy.dialects.mysql import LONGTEXT, TINYINT
 
 from data_access.sys_db_conn import sys_engine
 from data_access.session_log import session_operation_log
+from utils.request_context import get_current_uid
 from utils.sql_safety import normalize_column_type
 
 
@@ -18,6 +19,7 @@ observe_session_log = Table(
     "observe_session_log", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("session_id", String(255), nullable=False, comment="会话ID"),
+    Column("uid", String(36), index=True, comment="所属用户uid(游客/旧数据为NULL)"),
     Column("question", LONGTEXT, comment="用户问题"),
     Column("status", String(50), comment="会话状态"),
     Column("conversation_history", LONGTEXT, comment="完整对话上下文(JSON数组)"),
@@ -37,6 +39,7 @@ _session_lock = threading.RLock()
 
 def create_observe_log_tables():
     metadata.create_all(sys_engine)
+    _ensure_column_exists(sys_engine, "observe_session_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
     _ensure_column_exists(sys_engine, "observe_session_log", "question", "LONGTEXT COMMENT 'question'")
     _ensure_column_exists(sys_engine, "observe_session_log", "conversation_history", "LONGTEXT COMMENT 'conversation history' AFTER status")
     _ensure_column_exists(sys_engine, "observe_session_log", "trimmed_context", "LONGTEXT COMMENT 'trimmed context for LLM' AFTER conversation_history")
@@ -108,6 +111,7 @@ def log_observe_session(session_id, question="", status="active"):
                     conn.execute(
                         insert(observe_session_log).values(
                             session_id=session_id,
+                            uid=get_current_uid(),
                             question=question,
                             status=status,
                             created_at=datetime.now(),
@@ -145,6 +149,7 @@ def save_session_context(session_id, conversation_history, trimmed_context):
                     conn.execute(
                         insert(observe_session_log).values(
                             session_id=session_id,
+                            uid=get_current_uid(),
                             conversation_history=history_json,
                             trimmed_context=context_json,
                             created_at=datetime.now(),

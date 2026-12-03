@@ -107,7 +107,7 @@ images:
 
 ### 2. 数据库表（实时查询，无需重启）
 
-位于 `data_copilot_v10_land_sys` 数据库，每张表结构相同：
+位于 `data_copilot_v11_land_sys` 数据库，每张表结构相同：
 
 ```sql
 id    INT AUTO_INCREMENT PRIMARY KEY
@@ -395,7 +395,7 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 │                       启动时加载（缓存）                              │
 │  knowledge_docs/*.md  ── _read_doc() ── 缓存变量                     │
 │                                                                     │
-│  data_copilot_v10_land_sys 表 ── get_*_db() ── dict                 │
+│  data_copilot_v11_land_sys 表 ── get_*_db() ── dict                 │
 │  brief_info 表 ── _get_brief_value() ── str                          │
 │                                                                     │
 │           _DynamicStr ── 拼接 MD + DB                               │
@@ -448,5 +448,5 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 | `data_access/think_guide_db.py` | `think_guide` 表定义 |
 | `data_access/sys_db_conn.py` | 系统数据库连接 |
 | `docker/docker-init.sql` | Docker 数据库初始化脚本（含业务库和系统库） |
-| `init.sql` | 系统数据库 `data_copilot_v10_land_sys` 的初始化脚本（含全部系统表） |
+| `init.sql` | 系统数据库 `data_copilot_v11_land_sys` 的初始化脚本（含全部系统表） |
 | `main.py` | 启动时创建所有系统表（幂等，已存在的表跳过） |

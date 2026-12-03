@@ -5,6 +5,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.mysql import LONGTEXT
 
 from data_access.sys_db_conn import sys_engine
+from utils.request_context import get_current_uid
 from utils.sql_safety import normalize_column_type
 
 metadata = MetaData()
@@ -13,6 +14,7 @@ session_operation_log = Table(
     "session_operation_log", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("session_id", String(255), nullable=False, comment="会话ID"),
+    Column("uid", String(36), index=True, comment="所属用户uid(游客/旧数据为NULL)"),
     Column("api_endpoint", String(255), nullable=False, comment="调用的API接口"),
     Column("question", LONGTEXT, comment="用户输入的问题"),
     Column("ans", LONGTEXT, comment="返回的结果"),
@@ -26,6 +28,7 @@ session_operation_log = Table(
 
 def create_session_log_table():
     metadata.create_all(sys_engine)
+    _ensure_column_exists(sys_engine, "session_operation_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
     _ensure_column_exists(sys_engine, "session_operation_log", "question", "LONGTEXT COMMENT 'question'")
     _ensure_column_exists(sys_engine, "session_operation_log", "ans", "LONGTEXT COMMENT 'ans'")
     _ensure_column_exists(sys_engine, "session_operation_log", "code", "LONGTEXT COMMENT 'code'")
@@ -81,6 +84,7 @@ def record_session_operation(
             conn.execute(
                 insert(session_operation_log).values(
                     session_id=session_id,
+                    uid=get_current_uid(),
                     api_endpoint=api_endpoint,
                     question=question,
                     ans=ans,

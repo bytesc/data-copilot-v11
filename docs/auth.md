@@ -27,7 +27,7 @@ flowchart LR
   NG["网关 nginx / front.py<br/>/auth → authserver, /api → 主后端"]
   AUTH["authserver :9000<br/>持私钥，签/验 token"]
   SYS["主后端 :8008 (sys 服务器)<br/>持公钥验签 + 聚合用户管理"]
-  ADB[("鉴权库<br/>data_copilot_v10_land_auth")]
+  ADB[("鉴权库<br/>data_copilot_v11_land_auth")]
   SDB[("系统库 mysql_sys<br/>user_profile")]
 
   FE --> NG
@@ -47,7 +47,7 @@ flowchart LR
 
 ## 3. 数据模型
 
-**鉴权库**（authserver，敏感信息；库名默认 `data_copilot_v10_land_auth`，缺失时自动创建）：
+**鉴权库**（authserver，敏感信息；库名默认 `data_copilot_v11_land_auth`，缺失时自动创建）：
 
 | 表 | 关键列 |
 |----|--------|
@@ -63,6 +63,11 @@ flowchart LR
 
 - uid 由 authserver 生成；profile 在首次访问 `/api/profile` 时**懒创建**空行。
 - 跨库**无外键、无 JOIN、无跨库事务**。
+- **归属列**：系统库的会话/日志表（`observe_session_log`、`session_operation_log`、
+  `report_generation_log`、`llm_log`、`web_access_log`）在 `session_id` 后带 `uid` 列记录「主人」，
+  由请求级上下文（`utils/request_context.py`，中间件从 token 解析）自动写入；匿名/游客与旧数据为
+  `NULL`。它用于记录归属，**当前不改变会话可见性**（匿名可聊，会话仍按随机 `session_id` 全局访问）。
+- 默认库名：系统库 `data_copilot_v11_land_sys`、鉴权库 `data_copilot_v11_land_auth`（均可在配置中改）。
 
 ---
 
@@ -93,8 +98,11 @@ flowchart LR
 | 本人资料 `/api/profile/` | ❌ 401 | ✅ | ✅ |
 | 编辑类（`/api/db-overview/`、`/api/table/*`、`/api/comment-manage/*`、`/upload-csv/`、`/upload-txt/`、`/api/sys-knowledge/*`、`/api/admin/*`） | ❌ 401 | ❌ 403 | ✅ |
 
-- 编辑类由 `main.py` 中间件 `enforce_admin_on_edit_paths` 统一强制 admin（前缀清单见
+- 编辑类由 `main.py` 中间件 `enforce_auth_policy` 统一强制 admin（前缀清单见
   `utils/auth.py` 的 `_EDIT_PATH_PREFIXES`），并与 `enable_edit` 配置总开关**叠加**。
+- **`allow_guest: false`（强制登录）**：同一中间件对**所有** chat/查询/上传接口（`/api/*` 除
+  `/api/config`、`/api/models/`，以及 `/upload-csv|txt/`）要求有效 token，游客返回 `401`
+  （`code: login_required`）；前端守卫在 `allow_guest=false` 且未登录时把任何页面重定向到 `/login`。
 - `/api/config` 的 `enable_edit` 是**调用者的有效值**：auth 开启时 `= 配置 && 是 admin`；
   auth 关闭时 `= enable_edit`（原行为）。匿名/非 admin 看到 `false`，前端据此隐藏编辑入口。
 
@@ -127,6 +135,7 @@ flowchart LR
 
 ```yaml
 enable_auth: true                 # false = 完全无登录（guest，等同改造前）
+allow_guest: true                 # false = 强制登录：chat/查询接口也需登录，游客被拒
 auth:
   base_url: "http://127.0.0.1:9000"
   jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"

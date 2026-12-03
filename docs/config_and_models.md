@@ -15,7 +15,7 @@ mysql: "mysql+pymysql://root:123456@localhost:3306/singapore_land_2"
 mysql_readonly: "mysql+pymysql://readonly:123456@localhost:3306/singapore_land_2"
 
 # 系统数据库（会话日志、知识库、操作审计）
-mysql_sys: "mysql+pymysql://root:123456@localhost:3306/data_copilot_v10_land_sys"
+mysql_sys: "mysql+pymysql://root:123456@localhost:3306/data_copilot_v11_land_sys"
 
 # 单条 SQL 超时秒数（业务库）：限制一条 SELECT 的最长执行时间，防止失控查询长期占用连接。
 # 对只读 engine（exe_sql / 结构探索，含沙箱内）与特权 engine 都生效（MySQL 会话级 max_execution_time，仅 SELECT）。
@@ -92,6 +92,7 @@ enable_fetch_url: true        # 网页内容抓取
 enable_web_access_log: true    # 记录 web_search / fetch_webpage 调用到系统库 web_access_log 表（session_id、关键词/URL、成功与否、耗时、结果 JSON）
 enable_edit: true             # 数据/知识编辑（设为 false 时前端隐藏 Data、Knowledge 页面，后端对应接口返回 403）
 enable_auth: true             # 鉴权总开关：true 时编辑类接口需 admin 登录；false 回退旧行为（仅受 enable_edit 控制）
+allow_guest: true             # false 时强制登录：所有 chat/查询/上传接口都需登录，游客被拒（401/跳 /login）；enable_auth=false 时忽略
 auth:                         # 鉴权服务集成（enable_auth=true 时四项均为必填）
   base_url: "http://127.0.0.1:9000"                       # authserver 地址（内部调用）
   jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"  # 公钥集（本地验签）
@@ -155,6 +156,7 @@ enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（�
   一般信息（`user_profile`：display_name/description/gender/birthday/avatar）在主后端系统库 `mysql_sys`，
   用 **uid** 关联（跨库无外键，可能在**不同主机**，故不做 JOIN）。
 - **`enable_auth=false`**：主后端不验签、`/api/profile` 与 `/api/admin/*` 不可用（401），编辑类仅受 `enable_edit` 控制——用于回退。
+- **`allow_guest`（默认 `true`）**：`false` 时**强制登录**——所有 chat/查询/上传接口都要求有效 token（游客 `401` `code: login_required`），仅 `/api/config`、`/api/models/` 保持公开供前端启动并跳转 `/login`；`enable_auth=false` 时该项无效（此时人人都是 guest）。
 - **校验**：`enable_auth=true` 时 `auth.base_url`/`jwks_url`/`issuer`/`audience`/`service_token_file` 缺失会**中止启动**（`config/get_config.py`）。
 - **吊销**：停用/改密/改角色使 `token_version+1`；主后端对编辑类请求缓存 45s 校验 `token_version`/`status`，authserver 不可达时 fail-open（token 密钥仍已验签，风险由短 TTL 兜底）。
 - **authserver 自身配置**：独立文件 `authserver/config.yaml`（含 `auth_mysql`、`jwt.*`、`bootstrap_admin`、`login_max_failures`），详见 [`authserver/README.md`](../authserver/README.md)。
@@ -441,11 +443,17 @@ JSON `POST/PUT/PATCH` 的 HTTP 请求体**必须**使用 `{meta, data}` 信封�
 
 ## 5. 数据库日志表结构
 
+> **`uid` 归属列**：启用鉴权（`enable_auth=true`）后，下列用户/会话日志表在 `session_id` 之后
+> 均带一列 `uid VARCHAR(36)`（并建索引），由请求级上下文（`utils/request_context.py`，中间件从
+> token 解析）自动写入当前登录用户；匿名/游客与旧数据为 `NULL`。它只**记录主人**，当前不改变
+> 会话可见性（匿名可聊，故会话仍按随机 `session_id` 全局访问）。
+
 ### session_operation_log — 操作日志
 
 ```sql
 id            INT AUTO_INCREMENT PRIMARY KEY
 session_id    VARCHAR(255)
+uid           VARCHAR(36)    -- 所属用户uid（游客/旧数据为NULL）
 api_endpoint  VARCHAR(255)
 question      LONGTEXT       -- 用户问题
 ans           LONGTEXT       -- 返回结果
@@ -461,6 +469,7 @@ created_at    DATETIME
 ```sql
 id                   INT AUTO_INCREMENT PRIMARY KEY
 session_id           VARCHAR(255)
+uid                  VARCHAR(36)      -- 所属用户uid（游客/旧数据为NULL）
 question             LONGTEXT         -- 用户初始问题
 status               VARCHAR(50)      -- 会话状态
 conversation_history LONGTEXT         -- 完整历史（JSON 数组，含 blackboard）
@@ -475,6 +484,7 @@ updated_at           DATETIME
 ```sql
 id          INT AUTO_INCREMENT PRIMARY KEY
 session_id  VARCHAR(255)
+uid         VARCHAR(36)     -- 所属用户uid（游客/旧数据为NULL）
 file_name   VARCHAR(512)    -- 生成的文件名
 chat_history LONGTEXT       -- 输入的对话历史（JSON）
 outline     LONGTEXT        -- 生成的大纲
@@ -489,6 +499,7 @@ created_at  DATETIME
 ```sql
 id                INT AUTO_INCREMENT PRIMARY KEY
 session_id        VARCHAR(255)  -- 会话ID（可能为空，来自请求体）
+uid               VARCHAR(36)   -- 所属用户uid（游客/旧数据为NULL）
 input             LONGTEXT      -- 输入消息 JSON 字符串；已去除 content 中的图片 image_url(base64)，保留含图片文件名的 text 片段
 output            LONGTEXT      -- 输出文本
 prompt_tokens     INT           -- prompt token 数
@@ -507,6 +518,7 @@ created_at        DATETIME      -- 记录时间
 ```sql
 id           INT AUTO_INCREMENT PRIMARY KEY
 session_id   VARCHAR(255)  -- 会话ID（可能为空）
+uid          VARCHAR(36)   -- 所属用户uid（游客/旧数据为NULL）
 access_type  VARCHAR(50)   -- 行为类型：web_search / fetch_webpage
 query        LONGTEXT      -- 搜索关键词（web_search）
 urls         LONGTEXT      -- 抓取的URL列表(JSON数组，fetch_webpage)

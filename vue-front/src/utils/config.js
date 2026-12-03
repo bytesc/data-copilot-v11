@@ -8,6 +8,7 @@ export const configState = reactive({
   enable_target_knowledge: false,
   enable_edit: true,
   enable_auth: true,
+  allow_guest: true,
   role: 'anonymous',
   is_admin: false,
   username: '',

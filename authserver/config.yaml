@@ -12,7 +12,7 @@ server:
 
 # Sensitive identity database. Keep this DSN here and ONLY here; the main
 # backend must not receive it (it reaches identity data over HTTP instead).
-auth_mysql: "mysql+pymysql://root:123456@localhost:3306/data_copilot_v10_land_auth"
+auth_mysql: "mysql+pymysql://root:123456@localhost:3306/data_copilot_v11_land_auth"
 
 jwt:
   algorithm: "RS256"

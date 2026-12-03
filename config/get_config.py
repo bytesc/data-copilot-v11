@@ -145,6 +145,7 @@ _OPTIONAL_SPECS = {
     "enable_target_knowledge": ("bool", False),
     "enable_edit": ("bool", True),
     "enable_auth": ("bool", True),
+    "allow_guest": ("bool", True),
     "enable_code_sandbox": ("bool", True),
     "enable_llm_log": ("bool", True),
     "enable_llm_tph_limit": ("bool", False),

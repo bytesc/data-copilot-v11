@@ -13,7 +13,7 @@ App（前端 + 后端）与 MySQL 分开部署、互不依赖：App 两种方式
 
 ## authserver（权限/令牌服务，必装）
 
-独立进程，只连**鉴权库**（`data_copilot_v10_land_auth`），不接触业务库/系统库。
+独立进程，只连**鉴权库**（`data_copilot_v11_land_auth`），不接触业务库/系统库。
 
 **首次启动自动完成**：生成 RS256 密钥对到 `authserver/keys/`；在鉴权库建表
 （`auth_user` / `refresh_token` / `admin_audit`）；若库内无 admin，按 `authserver/config.yaml`
@@ -28,7 +28,7 @@ App（前端 + 后端）与 MySQL 分开部署、互不依赖：App 两种方式
 **改 `authserver/config.yaml`**：
 
 ```yaml
-auth_mysql: "mysql+pymysql://root:<密码>@<host>:<端口>/data_copilot_v10_land_auth"
+auth_mysql: "mysql+pymysql://root:<密码>@<host>:<端口>/data_copilot_v11_land_auth"
 jwt:
   access_ttl: 900        # 15min
   refresh_ttl: 604800    # 7d
@@ -72,7 +72,7 @@ nginx 前端容器 + 后端容器；前端多阶段构建，无需预构建 `vue
 static_path: "http://<IP>:<前端端口>/"
 mysql: "mysql+pymysql://root:<密码>@<host>:<端口>/singapore_land_2"
 mysql_readonly: "mysql+pymysql://readonly:<密码>@<host>:<端口>/singapore_land_2"
-mysql_sys: "mysql+pymysql://root:<密码>@<host>:<端口>/data_copilot_v10_land_sys"
+mysql_sys: "mysql+pymysql://root:<密码>@<host>:<端口>/data_copilot_v11_land_sys"
 ```
 
 连本机 docker 库：`<host>:<端口>` 写 `localhost:<宿主发布端口>`（构建时 `localhost` 换成 `host.docker.internal`，端口照抄）；连外部库写真实地址。
@@ -169,7 +169,7 @@ FRONT_PORT = <前端端口>
 
 ### Docker（`docker/docker-compose.mysql.yml`）
 
-首次启动执行 `docker/docker-init.sql`：建业务库 `singapore_land_2`、系统库 `data_copilot_v10_land_sys`（含系统表，含 `user_profile`）、**鉴权库 `data_copilot_v10_land_auth`**（建库；其表由 authserver 启动时创建）、只读账号 `readonly`。
+首次启动执行 `docker/docker-init.sql`：建业务库 `singapore_land_2`、系统库 `data_copilot_v11_land_sys`（含系统表，含 `user_profile`）、**鉴权库 `data_copilot_v11_land_auth`**（建库；其表由 authserver 启动时创建）、只读账号 `readonly`。
 
 改：
 
@@ -201,9 +201,9 @@ docker compose -f docker/docker-compose.mysql.yml -p docker down -v     # 删数
 
 ```bash
 mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS singapore_land_2 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS data_copilot_v10_land_sys DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS data_copilot_v10_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-mysql -u root -p data_copilot_v10_land_sys < init.sql
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_sys DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+mysql -u root -p data_copilot_v11_land_sys < init.sql
 mysql -u root -p -e "CREATE USER IF NOT EXISTS 'readonly'@'%' IDENTIFIED BY '123456'; GRANT SELECT, SHOW VIEW ON singapore_land_2.* TO 'readonly'@'%'; FLUSH PRIVILEGES;"
 ```
 
@@ -239,7 +239,7 @@ mysql -u root -p -e "CREATE USER IF NOT EXISTS 'readonly'@'%' IDENTIFIED BY '123
 | 登录/编辑接口返回 401（`code: unauthorized`） | 未携带或 token 失效。确认已登录；主后端能否访问 `auth.jwks_url`；token 是否过期（access 15min，会自动刷新） |
 | 编辑类接口返回 403（`code: forbidden`） | 当前账号不是 admin。用 admin 登录；`enable_edit` 总开关也须为 true |
 | 用户管理接口返回 503 / `Auth service is not configured` | `config.yaml` 的 `auth.base_url` 或 `auth_service_token_file` 缺失/不符；确认 authserver 已启动、两端 service token 内容一致 |
-| authserver 启动报 `Unknown database` | 正常情况下 authserver 会**自动建库**；仅当该账号无 `CREATE DATABASE` 权限时才需手动 `CREATE DATABASE IF NOT EXISTS data_copilot_v10_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`（Docker 由 `docker-init.sql` 建） |
+| authserver 启动报 `Unknown database` | 正常情况下 authserver 会**自动建库**；仅当该账号无 `CREATE DATABASE` 权限时才需手动 `CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`（Docker 由 `docker-init.sql` 建） |
 | authserver 退出 / 复用旧 admin 口令 | 删掉 `authserver/keys/` 会换密钥（旧 token 全失效）；忘记 admin 口令可清空 `auth_user` 表后重启，按 `bootstrap_admin` 重建 |
 | LLM 调用鉴权失败 | 缺少 `agent/utils/llm_access/<key_file>`；补上后重建镜像（Docker）或重启后端 |
 | 改了 `config.yaml` 后容器行为未变 | 容器用的是构建时打包的 config，需 `docker compose -f docker/docker-compose.app.yml -p docker-app up -d --build` 重建后端镜像 |

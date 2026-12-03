@@ -8,6 +8,8 @@ from sqlalchemy.dialects.mysql import LONGTEXT
 
 from config.get_config import config_data
 from data_access.sys_db_conn import sys_engine
+from utils.db_schema import ensure_column
+from utils.request_context import get_current_uid
 
 
 metadata = MetaData()
@@ -16,6 +18,7 @@ web_access_log = Table(
     "web_access_log", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("session_id", String(255), comment="会话ID（可能为空）"),
+    Column("uid", String(36), index=True, comment="所属用户uid(游客/旧数据为NULL)"),
     Column("access_type", String(50), comment="行为类型：web_search / fetch_webpage"),
     Column("query", LONGTEXT, comment="搜索关键词（web_search）"),
     Column("urls", LONGTEXT, comment="抓取的URL列表(JSON数组，fetch_webpage)"),
@@ -31,6 +34,7 @@ def create_web_access_log_table():
     if sys_engine is None:
         return
     metadata.create_all(sys_engine)
+    ensure_column(sys_engine, "web_access_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
 
 
 def record_web_access(session_id=None, access_type="", query="", urls=None,
@@ -53,6 +57,7 @@ def record_web_access(session_id=None, access_type="", query="", urls=None,
             conn.execute(
                 insert(web_access_log).values(
                     session_id=session_id or None,
+                    uid=get_current_uid(),
                     access_type=access_type or "",
                     query=query or "",
                     urls=urls or "",

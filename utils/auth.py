@@ -32,6 +32,8 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 _AUTH_CFG = config_data.get("auth") if isinstance(config_data.get("auth"), dict) else {}
 _ENABLE_AUTH = bool(config_data.get("enable_auth", True))
+# When false, guests are not allowed: every chat/API request must be authenticated.
+_ALLOW_GUEST = bool(config_data.get("allow_guest", True))
 _JWKS_URL = _AUTH_CFG.get("jwks_url")
 _ISSUER = _AUTH_CFG.get("issuer")
 _AUDIENCE = _AUTH_CFG.get("audience")
@@ -71,6 +73,11 @@ class Principal:
 
 def auth_enabled() -> bool:
     return _ENABLE_AUTH
+
+
+def allow_guest() -> bool:
+    """True when unauthenticated (guest) requests may use chat/read APIs."""
+    return _ALLOW_GUEST
 
 
 def auth_base_url() -> Optional[str]:
@@ -254,3 +261,23 @@ _EDIT_PATH_PREFIXES = (
 
 def is_edit_path(path: str) -> bool:
     return any(path.startswith(prefix) for prefix in _EDIT_PATH_PREFIXES)
+
+
+# Paths that stay reachable without a token so the SPA can boot and show the
+# login screen even when ``allow_guest`` is false.
+_PUBLIC_API_PREFIXES = ("/api/config", "/api/models/")
+
+
+def is_login_gated_path(path: str) -> bool:
+    """True when the path must be authenticated while ``allow_guest`` is false.
+
+    Covers the chat/query API and uploads; ``/api/config`` and ``/api/models/``
+    stay public so the frontend can render and decide to redirect to /login.
+    """
+    if path.startswith(_PUBLIC_API_PREFIXES):
+        return False
+    return (
+        path.startswith("/api/")
+        or path.startswith("/upload-csv/")
+        or path.startswith("/upload-txt/")
+    )

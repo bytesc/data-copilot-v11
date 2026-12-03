@@ -130,13 +130,13 @@ pip install -r requirement.txt
 
 ### 初始化系统数据库
 
-`init.sql` 包含各系统表的 `CREATE TABLE` 语句（不创建数据库）以及 4 条 `brief_info` 初始化 `INSERT` 语句，需在 `config/config.yaml` 里 `mysql_sys` 指定的系统库中执行，例如 `data_copilot_v10_land_sys`。注意 `init.sql` 本身不建库，需先创建该库，再用库名把表建到其中（否则会报 `No database selected`）：
+`init.sql` 包含各系统表的 `CREATE TABLE` 语句（不创建数据库）以及 4 条 `brief_info` 初始化 `INSERT` 语句，需在 `config/config.yaml` 里 `mysql_sys` 指定的系统库中执行，例如 `data_copilot_v11_land_sys`。注意 `init.sql` 本身不建库，需先创建该库，再用库名把表建到其中（否则会报 `No database selected`）：
 
 ```bash
 # 1) 创建系统库（库名需与 config/config.yaml 的 mysql_sys 一致）
-mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS data_copilot_v10_land_sys DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_sys DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 # 2) 在该库中建表并初始化 brief_info
-mysql -u root -p data_copilot_v10_land_sys < init.sql
+mysql -u root -p data_copilot_v11_land_sys < init.sql
 ```
 
 `main.py` 启动时也会自动创建缺失的系统表（`CREATE TABLE IF NOT EXISTS`，重复执行安全）；其中 `base_knowledge`、`doc_guide`、`code_guide`、`graph_code_guide`、`think_guide` 这批知识表仅在 `enable_base_knowledge` 为 true 时创建。
@@ -162,7 +162,7 @@ mysql: "mysql+pymysql://root:123456@localhost:3306/singapore_land_2"
 # 业务数据库只读用户（可选）：exe_sql 的 SELECT/SHOW 使用该账号；留空或删除则不启用只读查询（不会回退到 mysql，exe_sql 将被禁用）
 mysql_readonly: "mysql+pymysql://readonly:123456@localhost:3306/singapore_land_2"
 # 系统数据库（会话日志、知识库等）
-mysql_sys: "mysql+pymysql://root:123456@localhost:3306/data_copilot_v10_land_sys"
+mysql_sys: "mysql+pymysql://root:123456@localhost:3306/data_copilot_v11_land_sys"
 
 # 单条 SQL 超时秒数（业务库 SELECT 最长执行时间）；业务库连接 socket 读写超时秒数（缺省 300，0 关闭）
 sql_query_timeout: 60
@@ -192,6 +192,7 @@ enable_fetch_url: true        # 网页内容抓取
 enable_web_access_log: true   # 记录 web_search / fetch_webpage 调用到系统库 web_access_log 表（session_id、关键词/URL、成功与否、耗时、结果 JSON）
 enable_edit: true             # 数据/知识管理页（设为 false 时前端隐藏 Data、Knowledge 页面，后端对应接口返回 403）
 enable_auth: true             # 鉴权总开关：编辑类接口需 admin 登录；false 回退旧行为（仅 enable_edit 控制）
+allow_guest: true             # false 时强制登录：所有 chat/查询接口都需登录，游客被拒（401/跳 /login）
 auth:                         # 鉴权服务集成（enable_auth=true 时必填）
   base_url: "http://127.0.0.1:9000"
   jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"

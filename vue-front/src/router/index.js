@@ -81,6 +81,15 @@ router.beforeEach(async (to) => {
   ) {
     return { path: '/' }
   }
+  // Guests disallowed (allow_guest=false): force login before anything else.
+  if (
+    configState.enable_auth !== false &&
+    configState.allow_guest === false &&
+    to.path !== '/login' &&
+    !isAuthenticated()
+  ) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
   if (to.meta.requiresAuth && !isAuthenticated()) {
     return { path: '/login', query: { redirect: to.fullPath } }
   }

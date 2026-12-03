@@ -36,11 +36,14 @@ from utils.image_ingest import ingest_uploaded_images
 from utils.column_ddl import build_column_comment_sql, build_table_comment_sql
 from utils.sql_safety import quote_ident as _sql_quote_ident
 from utils.auth import (
+    allow_guest,
     authenticate,
     auth_enabled,
     bearer_token,
     is_edit_path,
+    is_login_gated_path,
 )
+from utils.request_context import set_current_uid
 
 from agent.agent import  generate_and_execute_stream, get_db
 from utils.process_file import process_file_content
@@ -268,6 +271,10 @@ async def unified_request_envelope(request: Request, call_next):
     # policy; must be set before call_next so it propagates to the endpoint's
     # (streaming) LLM calls, like the model/Depth/Style selection above.
     set_current_phase(_phase_from_path(request.url.path))
+    # Stamp the caller's uid onto rows written downstream (session / observe /
+    # report / llm / web-access logs). Anonymous/guest requests get None.
+    _principal = authenticate(bearer_token(request.headers.get("authorization")))
+    set_current_uid(_principal.uid if _principal else None)
     content_type = request.headers.get("content-type", "").lower()
     if request.method in ("POST", "PUT", "PATCH") and content_type.startswith("application/json"):
         body = await request.body()
@@ -382,29 +389,40 @@ async def enforce_llm_tph_limit(request: Request, call_next):
 
 
 @app.middleware("http")
-async def enforce_admin_on_edit_paths(request: Request, call_next):
-    """Require an admin principal for every edit-class interface.
+async def enforce_auth_policy(request: Request, call_next):
+    """Apply the authentication / authorization policy.
 
-    With auth enabled, all endpoints that the project already gates behind
-    ``enable_edit`` (data/comment/knowledge editing, uploads, user management)
-    additionally require ``role == admin``. Chat and read-only query endpoints
-    are intentionally left anonymous. The revocation check
-    (``token_version``/``status``) runs here so disabling an admin takes effect
-    within the cached TTL rather than at token expiry.
+    - Edit-class interfaces always require ``role == admin`` (and a valid token).
+    - When ``allow_guest`` is false, every chat/query/upload API also requires a
+      login (guests are rejected with 401). ``/api/config`` and ``/api/models/``
+      stay public so the SPA can boot and redirect to the login screen.
+    - When auth is disabled entirely, the middleware is a no-op (legacy behavior).
+
+    The admin branch uses the revocation check (``token_version``/``status``) so a
+    disabled admin loses access within the cached TTL rather than at token expiry.
     """
-    if auth_enabled() and is_edit_path(request.url.path):
+    if auth_enabled():
+        path = request.url.path
         token = bearer_token(request.headers.get("authorization"))
-        principal = await run_in_threadpool(authenticate, token, True)
-        if principal is None:
-            return JSONResponse(
-                status_code=401,
-                content={"error": "Authentication required", "code": "unauthorized"},
-            )
-        if not principal.is_admin:
-            return JSONResponse(
-                status_code=403,
-                content={"error": "Admin privilege required", "code": "forbidden"},
-            )
+        if is_edit_path(path):
+            principal = await run_in_threadpool(authenticate, token, True)
+            if principal is None:
+                return JSONResponse(
+                    status_code=401,
+                    content={"error": "Authentication required", "code": "unauthorized"},
+                )
+            if not principal.is_admin:
+                return JSONResponse(
+                    status_code=403,
+                    content={"error": "Admin privilege required", "code": "forbidden"},
+                )
+        elif not allow_guest() and is_login_gated_path(path):
+            principal = await run_in_threadpool(authenticate, token, False)
+            if principal is None:
+                return JSONResponse(
+                    status_code=401,
+                    content={"error": "Login required", "code": "login_required"},
+                )
     return await call_next(request)
 
 
@@ -536,6 +554,7 @@ async def get_config(request: Request):
         "enable_target_knowledge": config_data.get("enable_target_knowledge", False),
         "enable_edit": effective_edit,
         "enable_auth": auth_enabled(),
+        "allow_guest": allow_guest(),
         "role": role,
         "is_admin": is_admin,
         "username": principal.username if principal else "",

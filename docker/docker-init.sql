@@ -1,7 +1,7 @@
 -- Docker MySQL bootstrap.
 -- Database names MUST match config/config.yaml:
 --   mysql       -> singapore_land_2            (business data DB)
---   mysql_sys   -> data_copilot_v10_land_sys   (session logs, knowledge, audit)
+--   mysql_sys   -> data_copilot_v11_land_sys   (session logs, knowledge, audit)
 --   readonly user -> readonly@'%' on singapore_land_2 (used by exe_sql for SELECT/SHOW)
 -- Keep this file in sync with the root init.sql (system-table definitions).
 
@@ -15,18 +15,19 @@ GRANT SELECT, SHOW VIEW ON singapore_land_2.* TO 'readonly'@'%';
 FLUSH PRIVILEGES;
 
 -- System database (must match mysql_sys).
-CREATE DATABASE IF NOT EXISTS data_copilot_v10_land_sys DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_sys DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- Auth database (sensitive identity data; matches authserver/config.yaml auth_mysql).
 -- Tables (auth_user / refresh_token / admin_audit) are created by authserver on
 -- startup; only the database itself is bootstrapped here.
-CREATE DATABASE IF NOT EXISTS data_copilot_v10_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-USE data_copilot_v10_land_sys;
+USE data_copilot_v11_land_sys;
 
 CREATE TABLE IF NOT EXISTS `session_operation_log` (
   `id` INT NOT NULL AUTO_INCREMENT COMMENT '主键',
   `session_id` VARCHAR(255) NOT NULL COMMENT '会话ID',
+  `uid` VARCHAR(36) COMMENT '所属用户uid(游客/旧数据为NULL)',
   `api_endpoint` VARCHAR(255) NOT NULL COMMENT '调用的API接口',
   `question` LONGTEXT COMMENT '用户输入的问题',
   `ans` LONGTEXT COMMENT '返回的结果',
@@ -37,12 +38,14 @@ CREATE TABLE IF NOT EXISTS `session_operation_log` (
   `created_at` DATETIME COMMENT '记录时间',
   PRIMARY KEY (`id`),
   INDEX `idx_session_id` (`session_id`),
+  INDEX `idx_uid` (`uid`),
   INDEX `idx_created_at` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会话操作记录表';
 
 CREATE TABLE IF NOT EXISTS `observe_session_log` (
   `id` INT NOT NULL AUTO_INCREMENT COMMENT '主键',
   `session_id` VARCHAR(255) NOT NULL COMMENT '会话ID',
+  `uid` VARCHAR(36) COMMENT '所属用户uid(游客/旧数据为NULL)',
   `question` LONGTEXT COMMENT '用户问题',
   `status` VARCHAR(50) COMMENT '会话状态',
   `conversation_history` LONGTEXT COMMENT '完整对话上下文(JSON数组)',
@@ -51,12 +54,14 @@ CREATE TABLE IF NOT EXISTS `observe_session_log` (
   `created_at` DATETIME COMMENT '创建时间',
   `updated_at` DATETIME COMMENT '更新时间',
   PRIMARY KEY (`id`),
-  INDEX `idx_session_id` (`session_id`)
+  INDEX `idx_session_id` (`session_id`),
+  INDEX `idx_uid` (`uid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='观察会话日志表';
 
 CREATE TABLE IF NOT EXISTS `report_generation_log` (
   `id` INT NOT NULL AUTO_INCREMENT COMMENT '主键',
   `session_id` VARCHAR(255) NOT NULL COMMENT '会话ID',
+  `uid` VARCHAR(36) COMMENT '所属用户uid(游客/旧数据为NULL)',
   `file_name` VARCHAR(512) COMMENT '生成的文件名',
   `chat_history` LONGTEXT COMMENT '输入的聊天历史(JSON)',
   `outline` LONGTEXT COMMENT '生成的大纲',
@@ -70,6 +75,7 @@ CREATE TABLE IF NOT EXISTS `report_generation_log` (
 CREATE TABLE IF NOT EXISTS `llm_log` (
   `id` INT NOT NULL AUTO_INCREMENT COMMENT '主键',
   `session_id` VARCHAR(255) COMMENT '会话ID（可能为空）',
+  `uid` VARCHAR(36) COMMENT '所属用户uid(游客/旧数据为NULL)',
   `input` LONGTEXT COMMENT '输入消息(JSON字符串，已去除图片base64)',
   `output` LONGTEXT COMMENT '输出文本',
   `prompt_tokens` INT COMMENT 'prompt token数',
@@ -87,6 +93,7 @@ CREATE TABLE IF NOT EXISTS `llm_log` (
 CREATE TABLE IF NOT EXISTS `web_access_log` (
   `id` INT NOT NULL AUTO_INCREMENT COMMENT '主键',
   `session_id` VARCHAR(255) COMMENT '会话ID（可能为空）',
+  `uid` VARCHAR(36) COMMENT '所属用户uid(游客/旧数据为NULL)',
   `access_type` VARCHAR(50) COMMENT '行为类型：web_search / fetch_webpage',
   `query` LONGTEXT COMMENT '搜索关键词（web_search）',
   `urls` LONGTEXT COMMENT '抓取的URL列表(JSON数组，fetch_webpage)',

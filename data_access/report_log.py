@@ -7,6 +7,8 @@ import json
 
 from data_access.sys_db_conn import sys_engine
 from config.get_config import config_data
+from utils.db_schema import ensure_column
+from utils.request_context import get_current_uid
 
 metadata = MetaData()
 
@@ -14,6 +16,7 @@ report_generation_log = Table(
     "report_generation_log", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("session_id", String(255), nullable=False, comment="会话ID"),
+    Column("uid", String(36), index=True, comment="所属用户uid(游客/旧数据为NULL)"),
     Column("file_name", String(512), comment="生成的文件名"),
     Column("chat_history", LONGTEXT, comment="输入的聊天历史(JSON)"),
     Column("outline", LONGTEXT, comment="生成的大纲"),
@@ -24,6 +27,7 @@ report_generation_log = Table(
 
 def create_report_log_table():
     metadata.create_all(sys_engine)
+    ensure_column(sys_engine, "report_generation_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
 
 
 def record_report_generation(session_id, file_name, chat_history="", outline="", full_text=""):
@@ -34,6 +38,7 @@ def record_report_generation(session_id, file_name, chat_history="", outline="",
             conn.execute(
                 insert(report_generation_log).values(
                     session_id=session_id,
+                    uid=get_current_uid(),
                     file_name=file_name,
                     chat_history=chat_history,
                     outline=outline,

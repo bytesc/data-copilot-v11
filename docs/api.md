@@ -43,6 +43,7 @@ Base URL: `http://<host>:8008`
   "enable_target_knowledge": false,
   "enable_edit": true,
   "enable_auth": true,
+  "allow_guest": true,
   "role": "admin",
   "is_admin": true,
   "username": "admin",
@@ -82,7 +83,7 @@ Base URL: `http://<host>:8008`
 > **`enable_edit`**: 设为 `false` 时，数据管理（`/api/db-overview/`、删表、数据/注释导出、注释编辑、上传）与系统知识管理（`/api/sys-knowledge/*`）等接口全部返回 `403`；前端同时隐藏 Data、Knowledge 页面并拦截其路由。
 > **启用鉴权后为"有效值"**：`enable_edit = 配置开关 && 调用者是 admin`。匿名/普通用户看到 `false`，用于前端一致地隐藏编辑入口。
 
-> **`enable_auth` / `role` / `is_admin` / `username`**（鉴权相关，新增）：`enable_auth` 为部署总开关；`role` 为 `admin`/`user`/`anonymous`（鉴权开启但无有效 token 时为 `anonymous`）；`enable_auth=false` 时 `role` 恒为 `guest`、`enable_edit` 回退为配置值（原行为）；`is_admin` 为布尔；`username` 为当前用户名（匿名/guest 时空串）。后端据请求的 `Authorization: Bearer <access_token>` 判断。
+> **`enable_auth` / `allow_guest` / `role` / `is_admin` / `username`**（鉴权相关，新增）：`enable_auth` 为部署总开关；`allow_guest` 为是否允许游客（`false` 时 chat/查询接口也强制登录，见 [11. 认证与用户](#11-认证与用户)）；`role` 为 `admin`/`user`/`anonymous`（鉴权开启但无有效 token 时为 `anonymous`）；`enable_auth=false` 时 `role` 恒为 `guest`、`enable_edit` 回退为配置值（原行为）；`is_admin` 为布尔；`username` 为当前用户名（匿名/guest 时空串）。后端据请求的 `Authorization: Bearer <access_token>` 判断。
 
 > **`max_steps`**: 前端 Agent 循环的步数上限（取自 `config/config.yaml` 的 `max_steps`，`0` 表示不限制）。前端据此在步数超限时暂停该轮（等同 Interrupt），配置注释见 `config/config.yaml`。
 
@@ -1067,6 +1068,10 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | Chat / Agent 流 / 只读查数 / 会话列表与历史 | ✅ | ✅ | ✅ |
 | 本人资料 `/api/profile/` | ❌ | ✅ | ✅ |
 | 编辑类（db-overview、删表、导出、注释、上传、`/api/sys-knowledge/*`、`/api/admin/*`） | ❌ | ❌ | ✅ |
+
+> **`allow_guest=false`（强制登录）**：上表「匿名」列的能力全部变为需要登录——chat/查询/上传一律返回
+> `401`（`code: login_required`），仅 `/api/config`、`/api/models/` 保持公开；前端守卫会把未登录用户
+> 重定向到 `/login`。
 
 > 编辑类接口的前缀清单（`utils/auth.py` 的 `_EDIT_PATH_PREFIXES`）由中间件统一强制 admin；
 > 与 `enable_edit` 配置总开关叠加（两者都为真才放行）。
