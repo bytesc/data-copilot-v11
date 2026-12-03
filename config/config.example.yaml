@@ -1,15 +1,29 @@
+# ============================================================================
+# config.example.yaml - TEMPLATE, safe to commit.
+# ----------------------------------------------------------------------------
+# Copy this file to config/config.yaml and fill in the real values:
+#     cp config/config.example.yaml config/config.yaml     # macOS / Linux
+#     copy config\config.example.yaml config\config.yaml   # Windows
+#
+# The real config/config.yaml is gitignored and MUST NOT be committed.
+# Never put real database passwords (or any secret) in this template: replace
+# the "<...>" placeholders below. LLM API tokens are NOT stored in this file
+# either - they live as plain text files under agent/utils/llm_access/ (also
+# gitignored) and are referenced here by key_file.
+# ============================================================================
+
 # config
 server_port: 8008
 server_host: "0.0.0.0"
-mysql: "mysql+pymysql://root:123456@localhost:3306/singapore_land_2"
+mysql: "mysql+pymysql://<user>:<password>@<host>:3306/<database>"
 
 # Read-only user for the main database: exe_sql uses it to run read-only SQL (SELECT/SHOW).
 # Features that modify the database (create table, edit comments, import, etc.) still use the first user above.
 # Leave empty or remove to DISABLE read-only queries (no fallback to the privileged 'mysql' user;
 # exe_sql will raise and be unavailable).
-mysql_readonly: "mysql+pymysql://readonly:123456@localhost:3306/singapore_land_2"
+mysql_readonly: "mysql+pymysql://<readonly_user>:<readonly_password>@<host>:3306/<database>"
 
-mysql_sys: "mysql+pymysql://root:123456@localhost:3306/data_copilot_v10_land_sys"
+mysql_sys: "mysql+pymysql://<user>:<password>@<host>:3306/<system_database>"
 
 # Per-statement SQL timeout in seconds. Caps how long a single SELECT on the
 # business database may run before the server aborts it, so one runaway query

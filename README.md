@@ -143,6 +143,12 @@ mysql -u root -p data_copilot_v10_land_sys < init.sql
 
 ### 配置文件
 
+先复制模板再填写真实值（`config/config.yaml` 含数据库口令，已加入 `.gitignore`，不要提交）：
+
+```bash
+cp config/config.example.yaml config/config.yaml    # Windows: copy config\config.example.yaml config\config.yaml
+```
+
 `./config/config.yaml`
 
 ```yaml

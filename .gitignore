@@ -3,6 +3,9 @@ __pycache__/
 
 *.log
 agent/utils/llm_access/*.txt
+
+# Local config with real credentials; use config/config.example.yaml as template
+config/config.yaml
 output_img/
 cache/
 exports/
