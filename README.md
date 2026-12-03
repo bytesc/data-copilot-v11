@@ -26,7 +26,7 @@
 - **MCP 外部工具集成**：通过 Model Context Protocol 连接外部 MCP 服务器，扩展 LLM 能力边界（如调用外部 API、访问第三方服务）
 - **全链路可观测**：每一步 LLM 调用、代码执行、结果均记录到数据库，支持会话回溯
 - **SSE 实时流式**：生成代码、执行结果、规划更新实时推送到前端
-- **登录与权限（非对称 token）**：匿名/登录用户均可 Chat；数据/知识编辑与用户管理仅 **admin**。由独立 **authserver** 用 RS256 私钥签发 token，主后端只持公钥验签；敏感信息（用户名/邮箱/口令）存鉴权库，一般信息（性别/生日/描述）存系统库 `user_profile`，按 **uid** 关联
+- **登录与权限（非对称 token）**：匿名/登录用户均可 Chat；数据/知识编辑与用户管理仅 **admin**。由独立 **authserver** 用 RS256 私钥签发 token，主后端只持公钥验签；敏感信息（用户名/邮箱/口令）存鉴权库，一般信息（性别/生日/描述）存系统库 `user_profile`，按 **uid** 关联。详见 [`docs/auth.md`](docs/auth.md)
 
 ## 技术架构
 
@@ -297,7 +297,8 @@ Docker 部署请见 [`docs/deployment.md`](docs/deployment.md)。
 
 | 文档 | 内容 |
 |------|------|
-| [`docs/api.md`](docs/api.md) | 全部 API 端点说明、统一请求信封、请求/响应格式、错误码 |
+| [`docs/auth.md`](docs/auth.md) | 认证与权限总览：架构、数据模型、RS256 token、访问控制、流程、配置与部署 |
+| [`docs/api.md`](docs/api.md) | 全部 API 端点说明、统一请求信封、请求/响应格式、错误码、认证与用户接口 |
 | [`docs/config_and_models.md`](docs/config_and_models.md) | 配置格式（config.yaml / .env）、Pydantic 请求模型、日志表结构、依赖说明、前端构建配置 |
 | [`docs/deployment.md`](docs/deployment.md) | 部署指南：Docker Compose 与 front.py，端口、配置、数据库初始化、故障排查 |
 | [`docs/code_execution_sandbox.md`](docs/code_execution_sandbox.md) | 代码执行沙箱（配置/防护/运维视角）：防护分层、`config/sandbox.yaml` 配置、错误类型、审计日志、跨平台与能力边界 |

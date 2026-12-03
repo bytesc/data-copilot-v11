@@ -31,18 +31,21 @@ docker build -f Dockerfile.dev -t vue-front-dev .
 # Docker Desktop（Windows/macOS）：host.docker.internal 自带
 docker run -p <前端端口>:<前端端口> \
   -e DEV_PROXY_TARGET=http://host.docker.internal:<后端端口> \
+  -e DEV_AUTH_TARGET=http://host.docker.internal:<authserver端口> \
   -v ${PWD}/src:/app/src vue-front-dev
 
 # Linux：需要显式提供 host.docker.internal
 docker run -p <前端端口>:<前端端口> --add-host=host.docker.internal:host-gateway \
   -e DEV_PROXY_TARGET=http://host.docker.internal:<后端端口> \
+  -e DEV_AUTH_TARGET=http://host.docker.internal:<authserver端口> \
   -v ${PWD}/src:/app/src vue-front-dev
 ```
 
 > 必须传 `-e DEV_PROXY_TARGET=http://host.docker.internal:<后端端口>`。镜像里烘焙的 `.env` 值是
 > `http://127.0.0.1:<后端端口>`，在容器内指向容器自身，`/api`、`/upload-*`、`/tmp_imgs` 都会代理失败。
 > `vite.config.js` 会优先读取进程环境变量（见该文件内注释），因此 `-e` 能覆盖 `.env`。
-> 后端需在宿主机（或可达地址）另行启动；Windows 下 `${PWD}` 为 PowerShell 写法，cmd 用 `%cd%`。
+> 若启用鉴权，`/auth` 由 `DEV_AUTH_TARGET` 代理到 authserver（默认 `http://127.0.0.1:9000`），容器内同样需用 `-e DEV_AUTH_TARGET=http://host.docker.internal:<authserver端口>` 覆盖。
+> 后端（及 authserver）需在宿主机（或可达地址）另行启动；Windows 下 `${PWD}` 为 PowerShell 写法，cmd 用 `%cd%`。
 
 挂载 `src` 目录可实现热更新；`vite.config.js`、`index.html`、`public/` 等其它文件不在挂载范围内，这些改动需要重建镜像。开发代理目标由 `DEV_PROXY_TARGET` 决定（来自 `.env` 或进程环境变量，非 `VITE_` 前缀，不会注入客户端产物）。
 

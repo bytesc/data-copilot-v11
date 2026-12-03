@@ -24,9 +24,10 @@ npm run dev
 **前置条件**
 
 - 后端已启动（见 [`../docs/deployment.md`](../docs/deployment.md)）。
+- 若启用鉴权（`enable_auth: true`，默认），还需启动 **authserver**（`python authserver/server.py`，默认 `:9000`）并让 `DEV_AUTH_TARGET` 指向它。
 - `vue-front/.env` 的 `DEV_PROXY_TARGET` 指向后端实际 `host:port`（默认 `http://127.0.0.1:<后端端口>`，即 `http://127.0.0.1:8008`）；它不会自动跟随 `config.yaml` 的 `server_port`，后端不在本机或改过端口都要改。
 
-Vite 开发服务器会把 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs` 代理到后端。
+Vite 开发服务器会把 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs` 代理到后端（`DEV_PROXY_TARGET`），`/auth` 代理到 authserver（`DEV_AUTH_TARGET`）。
 
 ### 构建产物：`npm run build`
 
@@ -44,7 +45,11 @@ npm run build        # 产出 dist/
 ```env
 VITE_API_BASE=/api
 DEV_PROXY_TARGET=http://127.0.0.1:8008
+DEV_AUTH_TARGET=http://127.0.0.1:9000
 ```
 
 - `VITE_API_BASE`：API 请求基地址，默认 `/api`。
 - `DEV_PROXY_TARGET`：仅 `npm run dev` 使用（`vite.config.js` 读取，非 `VITE_` 前缀、不会注入客户端产物），缺失时开发代理目标为 undefined。
+- `DEV_AUTH_TARGET`：仅 `npm run dev` 时 `/auth/*` 的反代目标（authserver），同样非 `VITE_` 前缀；默认 `http://127.0.0.1:9000`。
+
+> 前端页面：登录/注册 `/login`、本人资料 `/profile`、用户管理 `/users`（仅 admin）。匿名用户仍可正常聊天；只有编辑类页面（`/data`、`/knowledge`）与用户管理需要 admin 登录。

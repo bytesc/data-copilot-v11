@@ -599,6 +599,7 @@ python front.py
 | 常量 | 默认 | 说明 |
 |------|------|------|
 | `BACKEND_URL` | `""` | 后端服务地址；留空则按 `config/config.yaml` 的 `server_host`/`server_port` 推导（`0.0.0.0`/`::`/空 host 按 `127.0.0.1` 处理，即默认配置下为 `http://127.0.0.1:8008`） |
+| `AUTH_URL` | `http://127.0.0.1:9000` | authserver 地址；`/auth/*` 反代到这里（启用鉴权时需可达） |
 | `FRONT_HOST` | `"0.0.0.0"` | 监听地址 |
 | `FRONT_PORT` | `8010` | 监听端口 |
 | `PROXY_TIMEOUT` | `600.0` | 反代到后端的超时秒数（含 SSE 流） |
@@ -607,6 +608,6 @@ python front.py
 
 **功能**:
 - 从 `vue-front/dist/` 提供静态文件
-- 代理 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs` 到后端
+- 代理 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs` 到后端，`/auth/*` 到 authserver（`AUTH_URL`，默认 `http://127.0.0.1:9000`）
 - SSE 流式响应透传：凡是路径含 `/stream/` 的都按流式转发；文档生成中不以 `/stream/` 结尾的流式路由（`generate-yaml-outline`、`finalize`）在 `front.py` 显式列出
 - SPA fallback 到 `index.html`

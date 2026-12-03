@@ -82,7 +82,7 @@ Base URL: `http://<host>:8008`
 > **`enable_edit`**: 设为 `false` 时，数据管理（`/api/db-overview/`、删表、数据/注释导出、注释编辑、上传）与系统知识管理（`/api/sys-knowledge/*`）等接口全部返回 `403`；前端同时隐藏 Data、Knowledge 页面并拦截其路由。
 > **启用鉴权后为"有效值"**：`enable_edit = 配置开关 && 调用者是 admin`。匿名/普通用户看到 `false`，用于前端一致地隐藏编辑入口。
 
-> **`enable_auth` / `role` / `is_admin` / `username`**（鉴权相关，新增）：`enable_auth` 为部署总开关；`role` 为 `admin`/`user`/`anonymous`（无有效 token 时为 `anonymous`）；`is_admin` 为布尔；`username` 为当前用户名（匿名时空串）。后端据请求的 `Authorization: Bearer <access_token>` 判断。
+> **`enable_auth` / `role` / `is_admin` / `username`**（鉴权相关，新增）：`enable_auth` 为部署总开关；`role` 为 `admin`/`user`/`anonymous`（鉴权开启但无有效 token 时为 `anonymous`）；`enable_auth=false` 时 `role` 恒为 `guest`、`enable_edit` 回退为配置值（原行为）；`is_admin` 为布尔；`username` 为当前用户名（匿名/guest 时空串）。后端据请求的 `Authorization: Bearer <access_token>` 判断。
 
 > **`max_steps`**: 前端 Agent 循环的步数上限（取自 `config/config.yaml` 的 `max_steps`，`0` 表示不限制）。前端据此在步数超限时暂停该轮（等同 Interrupt），配置注释见 `config/config.yaml`。
 
@@ -147,6 +147,8 @@ Base URL: `http://<host>:8008`
 
 > 以下接口受 `enable_edit` 控制。设为 `false` 时返回 `403`（`{ "detail": "Editing is disabled by configuration" }`）：
 > `GET /api/db-overview/`、`DELETE /api/table/{table_name}`、`GET /api/table/{table_name}/export-data-csv`，以及"注释管理"一节的全部接口（查看、导入、导出、编辑）。
+>
+> **启用鉴权时**（`enable_auth=true`）这些接口还要求 **admin**：未登录返回 `401`（`code: unauthorized`），非 admin 返回 `403`（`code: forbidden`），在进入处理函数前由中间件拦截。
 
 ### GET `/api/db-overview/`
 
@@ -186,7 +188,7 @@ Base URL: `http://<host>:8008`
 { "deleted": true, "table": "users" }
 ```
 
-**错误** `404`: 表不存在。`403`: `enable_edit=false`。
+**错误** `404`: 表不存在。`403`: `enable_edit=false` 或非 admin。`401`: 启用鉴权且未登录。
 
 ### GET `/api/table/{table_name}/export-data-csv`
 
@@ -196,7 +198,7 @@ Base URL: `http://<host>:8008`
 
 **响应** `200` — `text/csv` 文件下载。
 
-**错误** `404`: 表不存在（`{"detail": "Table '<name>' not found"}`）。`403`: `enable_edit=false`。
+**错误** `404`: 表不存在（`{"detail": "Table '<name>' not found"}`）。`403`: `enable_edit=false` 或非 admin。`401`: 启用鉴权且未登录。
 
 ### GET `/tmp_imgs/{filename}`
 
@@ -731,7 +733,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 ## 7. 系统知识管理 (CRUD)
 
-> 该节全部接口受 `enable_edit` 控制，设为 `false` 时返回 `403`（`/api/sys-knowledge/*` 路由级拦截）。
+> 该节全部接口受 `enable_edit` 控制，设为 `false` 时返回 `403`（`/api/sys-knowledge/*` 路由级拦截）。启用鉴权时还要求 **admin**（未登录 `401`，非 admin `403`）。
 
 通用 CRUD 模式，适用于以下资源：
 
@@ -831,7 +833,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 ## 8. 文件上传
 
-> 本节接口受 `enable_edit` 控制，设为 `false` 时返回 `403`。
+> 本节接口受 `enable_edit` 控制，设为 `false` 时返回 `403`；启用鉴权时还要求 **admin**（未登录 `401`，非 admin `403`）。
 > 图片上传不在本节：图片以 base64 随 JSON 请求的 `conversation_history[].uploaded` 提交，见 [4. Agent 核心流程](#4-agent-核心流程-sse-流式) 的「用户上传图片」小节。
 
 ### 上传大小限制
@@ -920,7 +922,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 ## 9. 注释管理
 
-> 该节全部接口受 `enable_edit` 控制，设为 `false` 时返回 `403`。
+> 该节全部接口受 `enable_edit` 控制，设为 `false` 时返回 `403`；启用鉴权时还要求 **admin**（未登录 `401`，非 admin `403`）。
 
 ### GET `/api/comment-manage/`
 
@@ -945,7 +947,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 导出表和列注释为 CSV。
 
-**错误** `404`: 表不存在（`{"detail": "Table '<name>' not found"}`）。`403`: `enable_edit=false`。
+**错误** `404`: 表不存在（`{"detail": "Table '<name>' not found"}`）。`403`: `enable_edit=false` 或非 admin。`401`: 启用鉴权且未登录。
 
 ### POST `/api/comment-manage/{table_name}/import-csv`
 
@@ -995,6 +997,8 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 ---
 
 ## 11. 认证与用户
+
+> 整体设计见 [`auth.md`](auth.md)。本节只列端点与访问控制。
 
 认证由**独立的 authserver**（默认 `:9000`）提供，网关（nginx / front.py）把 `/auth/*` 反代到它。
 它用私钥签发 **RS256** JWT，主后端只持公钥（`GET /auth/.well-known/jwks.json`）本地验签。
@@ -1066,3 +1070,6 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 > 编辑类接口的前缀清单（`utils/auth.py` 的 `_EDIT_PATH_PREFIXES`）由中间件统一强制 admin；
 > 与 `enable_edit` 配置总开关叠加（两者都为真才放行）。
+>
+> **`enable_auth=false`（guest 模式）**：不启用任何登录。`/auth/*` 与 `/api/profile/`、`/api/admin/*` 不可用；
+> 编辑类**不再**要求 admin，仅由 `enable_edit` 控制——即完全回到改造前的行为。

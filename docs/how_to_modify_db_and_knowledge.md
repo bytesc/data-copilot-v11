@@ -24,7 +24,7 @@ FLUSH PRIVILEGES;
 
 > 注：系统库的知识表 `base_knowledge`、`doc_guide`、`code_guide`、`graph_code_guide`、`think_guide` **仅在 `enable_base_knowledge` 为 true 时由 `main.py` 启动创建**（`db_query_guide`、`brief_info` 不受此开关影响，始终创建）。因此当 `enable_base_knowledge` 为 false 时，依赖这五张表的注入源会因表不存在而静默为空（读取时打印 `[WARNING]`）：`doc_guide`（文档生成的 `DOC`）、`code_guide` / `graph_code_guide`（`generate_and_execute`）、`think_guide`（`THINK_KNOWLEDGE`）、`base_knowledge`（`explore_base_knowledge`）——该开关虽名为「基础知识库检索」，也会连带关闭上述与之无关的指南类表。手动 `init.sql` 部署受此影响；Docker 部署使用 `docker/docker-init.sql`（无条件建表），不受影响。
 
-除直接改库外，系统自带知识管理接口：`/api/sys-knowledge/{base-knowledge|db-query-guide|code-guide|graph-code-guide|think-guide|doc-guide}/…` 与 `/api/sys-knowledge/brief-info/…`（增删改查，受 `enable_edit` 开关限制），前端管理页面位于 `/knowledge` 路由下，可直接在页面上维护这些配置。
+除直接改库外，系统自带知识管理接口：`/api/sys-knowledge/{base-knowledge|db-query-guide|code-guide|graph-code-guide|think-guide|doc-guide}/…` 与 `/api/sys-knowledge/brief-info/…`（增删改查，受 `enable_edit` 开关限制；启用鉴权时还要求 **admin** 登录），前端管理页面位于 `/knowledge` 路由下（仅 admin 可见），可直接在页面上维护这些配置。
 
 > 注：五种 Brief（DB_BRIEF / BASE_KNOWLEDGE_BRIEF / MCP_BRIEF / CUSTOM_FUNC_BRIEF，以及硬编码的 Function Brief）全部通过 `BRIEF_INFO` 同时注入 **think 与 action** 两个阶段（`agent/think.py`、`agent/action.py`）；下文各节列出的 `explore_*` act 提示词是**额外**注入位置。其中 BASE_KNOWLEDGE_BRIEF / CUSTOM_FUNC_BRIEF 注入各自 act 提示词时**不带** `Domain Knowledge Brief` / `Custom Function Brief` 标签——这两个标签只存在于 `BRIEF_INFO` 的渲染中（DB_BRIEF / MCP_BRIEF 的值自带 `DataBase Brief:` / `MCP Brief:` 标签，随注入位置始终显示）。另注：`BRIEF_INFO` 中 `BASE_KNOWLEDGE_BRIEF` 受 `enable_base_knowledge`、`MCP_BRIEF` 受 `enable_mcp` 门控（`get_base_knowledge.py::_get_brief_info`）——对应开关为 `false` 时该 Brief 不会进入 `BRIEF_INFO`（默认均为 `true`，故默认五者全部注入）。
 
@@ -145,4 +145,4 @@ FLUSH PRIVILEGES;
 
 ## 5. 验证
 
-启动后访问 `GET /api/db-overview/` 查看是否正确读取了表和字段注释。注意：该接口受 `enable_edit` 开关限制，配置为 `false` 时返回 `403`。
+启动后访问 `GET /api/db-overview/` 查看是否正确读取了表和字段注释。注意：该接口受 `enable_edit` 开关限制，配置为 `false` 时返回 `403`；启用鉴权（`enable_auth=true`）时还需 admin 登录（未登录 `401`，非 admin `403`）。

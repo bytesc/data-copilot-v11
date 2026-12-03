@@ -1,0 +1,179 @@
+# 认证与权限（登录 / 非对称 Token）
+
+本文是登录与权限机制的**总览**。端点细节见 [`api.md`](api.md) §11；authserver 的安装/端点见
+[`../authserver/README.md`](../authserver/README.md)；部署见 [`deployment.md`](deployment.md)；
+配置字段见 [`config_and_models.md`](config_and_models.md)。
+
+---
+
+## 1. 目标与原则
+
+- **匿名可聊**：未登录用户也能 Chat（Agent 全流程、只读查数）。登录不是聊天的前置条件。
+- **编辑仅 admin**：数据/知识编辑、上传、用户管理一律要求 **admin**。
+- **敏感/一般信息分离**：用户名/邮箱/口令哈希/角色/状态只存在**独立鉴权服务 authserver** 的
+  鉴权库；显示名/性别/生日/描述等一般信息存在主后端系统库 `mysql_sys` 的 `user_profile`，
+  两者用 **uid** 关联。
+- **主后端只持公钥**：authserver 用私钥签发 RS256 token；主后端仅通过 JWKS 拿公钥本地验签，
+  永不接触鉴权库。
+- **可回退**：`enable_auth: false` 时完全等同改造前行为（无登录、所有人是 guest）。
+
+---
+
+## 2. 架构
+
+```mermaid
+flowchart LR
+  FE["浏览器 SPA<br/>localStorage 存 access/refresh"]
+  NG["网关 nginx / front.py<br/>/auth → authserver, /api → 主后端"]
+  AUTH["authserver :9000<br/>持私钥，签/验 token"]
+  SYS["主后端 :8008 (sys 服务器)<br/>持公钥验签 + 聚合用户管理"]
+  ADB[("鉴权库<br/>data_copilot_v10_land_auth")]
+  SDB[("系统库 mysql_sys<br/>user_profile")]
+
+  FE --> NG
+  NG --> AUTH
+  NG --> SYS
+  AUTH --> ADB
+  SYS --> SDB
+  SYS -.->|"启动拉取 JWKS 验签"| AUTH
+  SYS -.->|"service token 调 /auth/internal/*"| AUTH
+  ADB -. "uid（跨库/跨主机，无外键、不 JOIN）" .- SDB
+```
+
+- 两个进程、两个（或更多）库；**三个数据库可在不同主机**，故一切跨库关联都在应用层用 uid 完成。
+- 服务端之间：主后端 → authserver 用共享 **service token**（配置在文件里，不进浏览器）。
+
+---
+
+## 3. 数据模型
+
+**鉴权库**（authserver，敏感信息；库名默认 `data_copilot_v10_land_auth`，缺失时自动创建）：
+
+| 表 | 关键列 |
+|----|--------|
+| `auth_user` | `uid`(PK,UUID)、`username`、`email`、`password_hash`(argon2id)、`role`、`status`、`token_version`、`must_change_password`、时间戳 |
+| `refresh_token` | `jti`(PK)、`uid`、`token_hash`(sha256)、`expires_at`、`revoked` |
+| `admin_audit` | `id`、`actor_uid`、`action`、`target_uid`、`detail`、`created_at` |
+
+**系统库**（主后端，一般信息）：
+
+| 表 | 关键列 |
+|----|--------|
+| `user_profile` | `uid`(PK，与 `auth_user.uid` 同值)、`display_name`、`description`、`gender`、`birthday`、`avatar`、时间戳 |
+
+- uid 由 authserver 生成；profile 在首次访问 `/api/profile` 时**懒创建**空行。
+- 跨库**无外键、无 JOIN、无跨库事务**。
+
+---
+
+## 4. 令牌方案（RS256）
+
+| | Access Token | Refresh Token |
+|---|---|---|
+| 形式 | JWT（RS256 非对称签名） | 不透明随机串 |
+| 有效期 | 默认 900s（15 分钟） | 默认 604800s（7 天） |
+| 存储 | 浏览器 `localStorage` | 浏览器 `localStorage` |
+| 用途 | 每次 API 请求 `Authorization: Bearer <access>` | 换新 access，**轮换**（旧 refresh 即刻失效） |
+| 状态 | 无状态（本地验签） | 有状态（鉴权库存哈希，可吊销） |
+
+- **claims**：`iss`、`aud`、`sub`(uid)、`username`、`role`、`tv`(token_version)、`iat`、`exp`、`jti`。
+  **敏感字段（email）不进 JWT**。
+- **公钥分发**：`GET /auth/.well-known/jwks.json`（含 `kid`）；主后端缓存 JWKS，按 `kid` 选键。
+- **吊销**：停用/改密/改角色使 `token_version+1`；主后端对**编辑类**请求缓存 45s 校验
+  `token_version`/`status`。authserver 不可达时 fail-open（签名已验，风险由短 TTL 兜底）。
+- **登录限流**：连续失败 N 次（authserver 配置）锁定一段时间。
+
+---
+
+## 5. 访问控制
+
+| 能力 | 匿名/guest | 登录 user | admin |
+|------|:---------:|:---------:|:-----:|
+| Chat / Agent 流 / 只读查数 / 会话列表与历史 | ✅ | ✅ | ✅ |
+| 本人资料 `/api/profile/` | ❌ 401 | ✅ | ✅ |
+| 编辑类（`/api/db-overview/`、`/api/table/*`、`/api/comment-manage/*`、`/upload-csv/`、`/upload-txt/`、`/api/sys-knowledge/*`、`/api/admin/*`） | ❌ 401 | ❌ 403 | ✅ |
+
+- 编辑类由 `main.py` 中间件 `enforce_admin_on_edit_paths` 统一强制 admin（前缀清单见
+  `utils/auth.py` 的 `_EDIT_PATH_PREFIXES`），并与 `enable_edit` 配置总开关**叠加**。
+- `/api/config` 的 `enable_edit` 是**调用者的有效值**：auth 开启时 `= 配置 && 是 admin`；
+  auth 关闭时 `= enable_edit`（原行为）。匿名/非 admin 看到 `false`，前端据此隐藏编辑入口。
+
+---
+
+## 6. 主要流程
+
+**登录**
+1. `POST /auth/login {username|email, password}` → authserver 校验口令、发 access + refresh。
+2. 前端 `auth.js` 存 localStorage；之后每个请求由 fetch 拦截器加 `Authorization: Bearer`。
+3. `GET /api/config`（带 token）返回 `role`/`is_admin`/有效 `enable_edit`，前端显示对应导航。
+
+**刷新**
+- `/api/*` 返回 401 → 前端调 `POST /auth/refresh {refresh_token}` → 拿新 access(+新 refresh) → 重试原请求；
+  失败则清空会话并跳 `/login`。
+
+**编辑鉴权**
+- 编辑类请求经中间件：无 token → 401；非 admin → 403；admin 且 `token_version`/`status` 有效 → 放行。
+
+**用户管理（admin 聚合）**
+- 前端只调主后端 `/api/admin/users*`（需 admin）。
+- 主后端：身份字段经 `service token` 调 authserver `/auth/internal/users*`；profile 字段读写本地
+  `user_profile`；按 uid 在应用层合并返回。
+
+---
+
+## 7. 配置
+
+**主后端 `config/config.yaml`**
+
+```yaml
+enable_auth: true                 # false = 完全无登录（guest，等同改造前）
+auth:
+  base_url: "http://127.0.0.1:9000"
+  jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"
+  issuer: "data-copilot-auth"
+  audience: "data-copilot-api"
+  service_token_file: "auth_service_token.txt"   # 与 authserver 两端一致（.gitignore）
+  timeout: 5
+```
+
+**authserver `authserver/config.yaml`**：`server`、`auth_mysql`、`jwt.*`（算法/TTL/密钥路径）、
+`service_token_file`、`bootstrap_admin`、`login_max_failures`/`login_lockout_seconds`。
+
+**共享凭证**：仓库根 `auth_service_token.txt` ↔ `authserver/auth_service_token.txt`，内容必须一致。
+
+---
+
+## 8. 启动与部署
+
+```bash
+cd authserver && pip install -r requirements.txt && python server.py   # :9000
+python main.py                                                        # :8008
+```
+
+- authserver 首启：生成 RS256 密钥 → 建鉴权库（缺失时）→ 建表 → 种子 admin（首登强制改密）。
+- Docker：`docker/docker-compose.app.yml` 含 `auth` 服务、`nginx` 将 `/auth/` 反代到 `auth:9000`；
+  后端镜像构建时把 `auth.*127.0.0.1:9000` 改写为 `auth:9000`。
+- 回退：`enable_auth: false` 后重启主后端。
+
+---
+
+## 9. 安全说明
+
+- **当前按内网 HTTP 部署**：token 明文过网、localStorage 可被 XSS 读取。缓解：access 短 TTL、
+  refresh 轮换、快速吊销、登录限流、敏感信息不进 JWT。**建议生产加 TLS**（nginx 加证书即可，代码零改）。
+- 主后端**不持有鉴权库凭证**，降低横向风险；authserver 只连鉴权库。
+- 会话暂为全局可见（因允许匿名 chat，`session_id` 随机不可猜）；仅编辑类与用户管理受 admin 保护。
+
+---
+
+## 10. 涉及代码（速查）
+
+| 区域 | 文件 |
+|------|------|
+| 鉴权服务 | `authserver/{server,auth_config,db,security}.py`、`authserver/config.yaml`、`authserver/README.md` |
+| 后端验签/授权 | `utils/auth.py`、`utils/auth_client.py` |
+| 后端中间件/配置 | `main.py`（`enforce_admin_on_edit_paths`、`/api/config`）、`config/get_config.py` |
+| 本人资料 | `agent/profile_router.py`、`data_access/user_profile_db.py` |
+| 用户管理聚合 | `agent/admin_users_router.py` |
+| 前端 | `vue-front/src/utils/auth.js`、`src/main.js`、`src/router/index.js`、`src/App.vue`、`src/pages/{LoginPage,ProfilePage,UserManagePage}.vue`、`src/utils/api.js`、`src/utils/config.js` |
+| 网关/部署 | `front.py`、`docker/nginx.conf`、`docker/docker-compose.app.yml`、`docker/Dockerfile.{backend,auth}`、`docker-init.sql`、`init.sql` |
