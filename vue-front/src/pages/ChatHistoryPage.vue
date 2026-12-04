@@ -1,9 +1,9 @@
 <template>
   <div class="chat-history-page">
     <div class="toolbar">
-      <div class="filter-tabs">
+      <div v-if="visibleFilters.length > 1" class="filter-tabs">
         <button
-          v-for="f in filters"
+          v-for="f in visibleFilters"
           :key="f.value"
           class="filter-tab"
           :class="{ active: filter === f.value }"
@@ -39,7 +39,7 @@
           <div class="session-main">
             <div class="session-top">
               <span class="session-id">{{ s.session_id }}</span>
-              <span v-if="isDeleted(s)" class="badge badge-deleted">Deleted</span>
+              <span v-if="admin && isDeleted(s)" class="badge badge-deleted">Deleted</span>
               <span v-else class="badge badge-active">{{ s.status || 'active' }}</span>
             </div>
             <div class="session-question">{{ s.question || '(no question)' }}</div>
@@ -53,7 +53,7 @@
             <button class="btn-action" @click="viewSession(s)">View</button>
             <button class="btn-action btn-resume" @click="onResume(s)">Resume</button>
             <button
-              v-if="isDeleted(s)"
+              v-if="admin && isDeleted(s)"
               class="btn-action btn-restore"
               :disabled="busyId === s.session_id"
               @click="onRestore(s)"
@@ -107,14 +107,23 @@ import {
 } from '@/utils/api.js'
 import { showErrorToast, showSuccessToast } from '@/utils/toast.js'
 import { confirmDialog } from '@/utils/confirm.js'
+import { isAdmin } from '@/utils/auth.js'
 
 const router = useRouter()
+
+const admin = computed(() => isAdmin())
 
 const filters = [
   { value: 'active', label: 'Active' },
   { value: 'deleted', label: 'Deleted' },
   { value: 'all', label: 'All' },
 ]
+
+// Normal users can only ever see their own active sessions, so the
+// Deleted/All views are admin-only.
+const visibleFilters = computed(() =>
+  admin.value ? filters : filters.filter((f) => f.value === 'active'),
+)
 
 const sessions = ref([])
 const loading = ref(false)
@@ -135,6 +144,7 @@ function isDeleted(s) {
 const filteredSessions = computed(() => {
   const term = search.value.trim().toLowerCase()
   return sessions.value.filter((s) => {
+    if (!admin.value && isDeleted(s)) return false
     if (filter.value === 'active' && isDeleted(s)) return false
     if (filter.value === 'deleted' && !isDeleted(s)) return false
     if (term) {
@@ -157,7 +167,7 @@ async function loadSessions() {
   loading.value = true
   error.value = ''
   try {
-    sessions.value = await fetchSessions(200, true)
+    sessions.value = await fetchSessions(200, admin.value)
   } catch (e) {
     error.value = `Load failed: ${e.message}`
   } finally {
