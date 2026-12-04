@@ -218,7 +218,7 @@ Base URL: `http://<host>:8008`
 
 ### GET `/api/sessions/?limit=50&include_deleted=false`
 
-列出最近会话。默认只返回未删除的会话；`include_deleted=true` 时一并返回已软删除的会话（每个会话带 `deleted` 标记，1=已删除，0=未删除）。**需登录**：游客返回 `401`；普通用户只列出**自己的**会话（按 `uid`），admin 列出全部。
+列出最近会话。**需登录**：游客返回 `401`。可见范围按角色固定（客户端 `include_deleted` 参数不影响该规则）：普通用户只列出**自己的**会话且**不含已删除**；admin 列出**全部**会话（含已软删除，每个会话带 `deleted` 标记，1=已删除，0=未删除）。
 
 **查询参数**: `limit` (int, 默认 50), `include_deleted` (bool, 默认 false)
 
@@ -1060,7 +1060,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 > 非 admin 访问上述任一接口返回 `403`（`code: forbidden`），未登录返回 `401`（`code: unauthorized`）。
 >
-> **约束**：用户身份（`role`）在创建时固定，**不可切换**（无改角色接口；`PATCH` 不接受 `role`）；admin **不能删除自己**（`DELETE` 自己的 `uid` 返回 `403`）。
+> **约束**：用户身份（`role`）在创建时固定，**不可切换**（无改角色接口；`PATCH` 不接受 `role`）；admin **不能删除自己**（`DELETE` 自己的 `uid` 返回 `403`），也**不能停用自己**（`POST .../status` 把自己设为 `disabled` 返回 `403`）。
 
 ### 访问控制小结
 

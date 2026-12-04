@@ -44,7 +44,11 @@
               <td class="row-actions">
                 <button class="mini" @click="openEdit(u)">Edit</button>
                 <button class="mini" @click="openPassword(u)">Reset PW</button>
-                <button class="mini" @click="toggleStatus(u)">
+                <button
+                  v-if="u.uid !== currentUid"
+                  class="mini"
+                  @click="toggleStatus(u)"
+                >
                   {{ u.status === 'disabled' ? 'Enable' : 'Disable' }}
                 </button>
                 <button

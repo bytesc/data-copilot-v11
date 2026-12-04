@@ -591,9 +591,13 @@ def _history_owner(principal: Principal):
 @app.get("/api/sessions/")
 def get_sessions(request: Request, limit: int = 50, include_deleted: bool = False,
                  principal: Principal = Depends(require_user)):
-    sessions = list_sessions(
-        limit, include_deleted=include_deleted, owner_uid=_history_owner(principal)
-    )
+    # Effective visibility is per role, not per client request:
+    #   - admin: every session incl. soft-deleted, across all owners;
+    #   - user : only their OWN sessions, and never soft-deleted ones.
+    if principal.is_admin:
+        sessions = list_sessions(limit, include_deleted=True, owner_uid=None)
+    else:
+        sessions = list_sessions(limit, include_deleted=False, owner_uid=principal.uid)
     session_ids = [s.get("session_id") for s in sessions]
     counts = get_generated_file_counts(session_ids)
     token_totals = get_session_token_totals(session_ids)

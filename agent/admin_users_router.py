@@ -157,7 +157,12 @@ async def reset_password(uid: str, entry: PasswordReset):
 
 
 @router.post("/api/admin/users/{uid}/status")
-async def set_status(uid: str, entry: StatusChange):
+async def set_status(uid: str, entry: StatusChange,
+                     principal: Principal = Depends(require_admin)):
+    if uid == principal.uid and entry.status == "disabled":
+        raise HTTPException(
+            status_code=403, detail="Admins cannot disable their own account"
+        )
     try:
         user = await auth_client.set_status(uid, entry.status)
     except AuthServiceError as exc:
