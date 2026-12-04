@@ -94,6 +94,7 @@ def list_web_access_logs(limit=100, access_type=None, session_id=None, owner_uid
             query = select(
                 web_access_log.c.id,
                 web_access_log.c.session_id,
+                web_access_log.c.uid,
                 web_access_log.c.access_type,
                 web_access_log.c.query,
                 web_access_log.c.urls,

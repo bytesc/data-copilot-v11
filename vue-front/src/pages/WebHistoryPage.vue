@@ -40,6 +40,13 @@
               <span v-else class="badge badge-fail">Failed</span>
               <span v-if="log.session_id" class="session-ref">{{ log.session_id }}</span>
             </div>
+            <div class="log-user">
+              <span class="user-name">{{ userField(log, 'name') }}</span>
+              <span class="user-sep">·</span>
+              <span class="user-email">{{ userField(log, 'email') }}</span>
+              <span class="user-sep">·</span>
+              <span class="user-uid">{{ userField(log, 'uid') }}</span>
+            </div>
             <div class="log-target">{{ targetText(log) }}</div>
             <div v-if="log.error" class="log-error">Error: {{ log.error }}</div>
             <div class="log-meta">
@@ -69,6 +76,9 @@
               <div class="detail-item"><span class="detail-key">Success</span><span class="detail-val">{{ detailLog.success ? 'Yes' : 'No' }}</span></div>
               <div class="detail-item"><span class="detail-key">Duration</span><span class="detail-val">{{ detailLog.duration_ms != null ? detailLog.duration_ms + ' ms' : '-' }}</span></div>
               <div class="detail-item"><span class="detail-key">Session</span><span class="detail-val">{{ detailLog.session_id || '-' }}</span></div>
+              <div class="detail-item"><span class="detail-key">User</span><span class="detail-val">{{ userField(detailLog, 'name') }}</span></div>
+              <div class="detail-item"><span class="detail-key">Email</span><span class="detail-val">{{ userField(detailLog, 'email') }}</span></div>
+              <div class="detail-item"><span class="detail-key">User ID</span><span class="detail-val">{{ userField(detailLog, 'uid') }}</span></div>
             </div>
             <div v-if="detailErrorText" class="detail-block">
               <div class="detail-block-label">Error</div>
@@ -97,7 +107,8 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { fetchWebAccessLogs, fetchWebAccessLogDetail } from '@/utils/api.js'
+import { fetchWebAccessLogs, fetchWebAccessLogDetail, fetchAdminUsers } from '@/utils/api.js'
+import { authState, isAdmin } from '@/utils/auth.js'
 
 const filters = [
   { value: 'all', label: 'All' },
@@ -110,6 +121,35 @@ const loading = ref(false)
 const error = ref('')
 const filter = ref('all')
 const search = ref('')
+
+// uid -> { username, email, display_name }. Web-access rows only carry the uid;
+// resolve names/emails from the signed-in user and, for admins, the aggregated
+// user list.
+const userMap = ref({})
+
+async function loadUserMap() {
+  const next = {}
+  if (authState.user && authState.user.uid) next[authState.user.uid] = authState.user
+  if (isAdmin()) {
+    try {
+      const users = await fetchAdminUsers()
+      for (const u of users) {
+        if (u && u.uid) next[u.uid] = u
+      }
+    } catch (_) {
+      /* best-effort: fall back to uid-only display */
+    }
+  }
+  userMap.value = next
+}
+
+function userField(log, field) {
+  const uid = log && log.uid
+  if (field === 'uid') return uid || 'guest'
+  const u = uid ? userMap.value[uid] : null
+  if (field === 'email') return (u && u.email) || '—'
+  return (u && (u.username || u.display_name)) || '—'
+}
 
 const detailLog = ref(null)
 const detailRaw = ref(null)
@@ -152,11 +192,16 @@ const filteredLogs = computed(() => {
   return logs.value.filter((log) => {
     if (filter.value !== 'all' && log.access_type !== filter.value) return false
     if (term) {
+      const u = log.uid ? userMap.value[log.uid] : null
       const haystack = [
         log.query || '',
         log.urls || '',
         log.session_id || '',
         log.error || '',
+        log.uid || '',
+        (u && u.username) || '',
+        (u && u.email) || '',
+        (u && u.display_name) || '',
       ].join(' ').toLowerCase()
       if (!haystack.includes(term)) return false
     }
@@ -226,6 +271,7 @@ function closeDetail() {
 }
 
 onMounted(loadLogs)
+onMounted(loadUserMap)
 </script>
 
 <style scoped>
@@ -369,6 +415,35 @@ onMounted(loadLogs)
   font-size: 13px;
   color: var(--text-secondary);
   word-break: break-word;
+}
+
+.log-user {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.log-user .user-name {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.log-user .user-email {
+  color: var(--accent-blue);
+  word-break: break-all;
+}
+
+.log-user .user-uid {
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+
+.user-sep {
+  color: var(--text-muted);
 }
 
 .log-error {

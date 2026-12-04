@@ -185,6 +185,7 @@ def list_sessions(limit=50, include_deleted=False, owner_uid=None):
             query = select(
                 observe_session_log.c.id,
                 observe_session_log.c.session_id,
+                observe_session_log.c.uid,
                 observe_session_log.c.question,
                 observe_session_log.c.status,
                 observe_session_log.c.deleted,

@@ -42,6 +42,13 @@
               <span v-if="admin && isDeleted(s)" class="badge badge-deleted">Deleted</span>
               <span v-else class="badge badge-active">{{ s.status || 'active' }}</span>
             </div>
+            <div class="session-user">
+              <span class="user-name">{{ userField(s, 'name') }}</span>
+              <span class="user-sep">·</span>
+              <span class="user-email">{{ userField(s, 'email') }}</span>
+              <span class="user-sep">·</span>
+              <span class="user-uid">{{ userField(s, 'uid') }}</span>
+            </div>
             <div class="session-question">{{ s.question || '(no question)' }}</div>
             <div class="session-meta">
               <span v-if="s.total_tokens">Tokens: {{ s.total_tokens }}</span>
@@ -76,6 +83,13 @@
           <button class="modal-close" @click="closeDetail">×</button>
         </div>
         <div class="modal-body">
+          <div class="detail-user">
+            <span class="user-name">{{ userField(detailSession, 'name') }}</span>
+            <span class="user-sep">·</span>
+            <span class="user-email">{{ userField(detailSession, 'email') }}</span>
+            <span class="user-sep">·</span>
+            <span class="user-uid">{{ userField(detailSession, 'uid') }}</span>
+          </div>
           <div v-if="detailLoading" class="state-text">Loading conversation...</div>
           <div v-else-if="detailError" class="state-text error-text">{{ detailError }}</div>
           <div v-else-if="detailMessages.length === 0" class="state-text">No messages recorded</div>
@@ -102,16 +116,46 @@ import { useRouter } from 'vue-router'
 import {
   fetchSessions,
   fetchSessionHistory,
+  fetchAdminUsers,
   deleteSession,
   restoreSession,
 } from '@/utils/api.js'
 import { showErrorToast, showSuccessToast } from '@/utils/toast.js'
 import { confirmDialog } from '@/utils/confirm.js'
-import { isAdmin } from '@/utils/auth.js'
+import { authState, isAdmin } from '@/utils/auth.js'
 
 const router = useRouter()
 
 const admin = computed(() => isAdmin())
+
+// uid -> { username, email, display_name }. Populated from the signed-in user
+// and, for admins, the aggregated user list, so history rows can show who owns
+// each session (records themselves only carry the uid).
+const userMap = ref({})
+
+async function loadUserMap() {
+  const next = {}
+  if (authState.user && authState.user.uid) next[authState.user.uid] = authState.user
+  if (admin.value) {
+    try {
+      const users = await fetchAdminUsers()
+      for (const u of users) {
+        if (u && u.uid) next[u.uid] = u
+      }
+    } catch (_) {
+      /* best-effort: fall back to uid-only display */
+    }
+  }
+  userMap.value = next
+}
+
+function userField(s, field) {
+  const uid = s && s.uid
+  if (field === 'uid') return uid || 'guest'
+  const u = uid ? userMap.value[uid] : null
+  if (field === 'email') return (u && u.email) || '—'
+  return (u && (u.username || u.display_name)) || '—'
+}
 
 const filters = [
   { value: 'active', label: 'Active' },
@@ -148,9 +192,16 @@ const filteredSessions = computed(() => {
     if (filter.value === 'active' && isDeleted(s)) return false
     if (filter.value === 'deleted' && !isDeleted(s)) return false
     if (term) {
-      const id = (s.session_id || '').toLowerCase()
-      const q = (s.question || '').toLowerCase()
-      if (!id.includes(term) && !q.includes(term)) return false
+      const u = s.uid ? userMap.value[s.uid] : null
+      const haystack = [
+        s.session_id || '',
+        s.question || '',
+        s.uid || '',
+        (u && u.username) || '',
+        (u && u.email) || '',
+        (u && u.display_name) || '',
+      ].join(' ').toLowerCase()
+      if (!haystack.includes(term)) return false
     }
     return true
   })
@@ -267,6 +318,7 @@ function entryLabel(m) {
 }
 
 onMounted(loadSessions)
+onMounted(loadUserMap)
 </script>
 
 <style scoped>
@@ -394,6 +446,47 @@ onMounted(loadSessions)
   font-size: 13px;
   color: var(--text-secondary);
   word-break: break-word;
+}
+
+.session-user,
+.detail-user {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.detail-user {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.session-user .user-name,
+.detail-user .user-name {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.session-user .user-email,
+.detail-user .user-email {
+  color: var(--accent-blue);
+  word-break: break-all;
+}
+
+.session-user .user-uid,
+.detail-user .user-uid {
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+
+.user-sep {
+  color: var(--text-muted);
 }
 
 .session-meta {
