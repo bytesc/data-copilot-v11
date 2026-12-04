@@ -4,6 +4,7 @@ import {
   fetchGeneratedFiles, generateDocumentStream, generateDocumentUnifiedStream,
 } from '@/utils/api.js'
 import { notifyError, showErrorToast, showWarningToast } from '@/utils/toast.js'
+import { confirmDialog } from '@/utils/confirm.js'
 import { configState } from '@/utils/config.js'
 
 export function useChat() {
@@ -148,10 +149,18 @@ function historyToText(history) {
     }
   }
 
-  function removeUploadImage(index) {
+  async function removeUploadImage(index) {
     if (index < 0 || index >= pendingImages.value.length) return
-    const [img] = pendingImages.value.splice(index, 1)
-    _releasePendingImage(img)
+    const img = pendingImages.value[index]
+    const confirmed = await confirmDialog({
+      title: 'Remove image',
+      message: `Remove "${img.name}" from the upload list?`,
+      confirmText: 'Remove',
+      danger: true,
+    })
+    if (!confirmed) return
+    const [removed] = pendingImages.value.splice(index, 1)
+    _releasePendingImage(removed)
   }
 
   function clearUploadImages() {

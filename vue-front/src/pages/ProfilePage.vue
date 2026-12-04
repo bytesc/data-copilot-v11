@@ -53,7 +53,11 @@
           </label>
           <label class="field">
             <span class="field-label">New password</span>
-            <input v-model="pw.next" class="field-input" type="password" />
+            <input v-model="pw.next" class="field-input" type="password" autocomplete="new-password" />
+          </label>
+          <label class="field">
+            <span class="field-label">Confirm new password</span>
+            <input v-model="pw.confirm" class="field-input" type="password" autocomplete="new-password" />
           </label>
           <div class="actions">
             <span v-if="pwMsg" class="ok-text">{{ pwMsg }}</span>
@@ -79,7 +83,7 @@ const saving = ref(false)
 const saveMsg = ref('')
 const saveError = ref('')
 
-const pw = reactive({ old: '', next: '' })
+const pw = reactive({ old: '', next: '', confirm: '' })
 const pwSaving = ref(false)
 const pwMsg = ref('')
 const pwError = ref('')
@@ -129,13 +133,22 @@ async function saveProfile() {
 }
 
 async function submitPassword() {
-  pwSaving.value = true
   pwMsg.value = ''
   pwError.value = ''
+  if (!pw.next) {
+    pwError.value = 'New password is required'
+    return
+  }
+  if (pw.next !== pw.confirm) {
+    pwError.value = 'Passwords do not match'
+    return
+  }
+  pwSaving.value = true
   try {
     await changePassword(pw.old, pw.next)
     pw.old = ''
     pw.next = ''
+    pw.confirm = ''
     pwMsg.value = 'Password updated.'
   } catch (e) {
     pwError.value = e?.message || 'Update failed'

@@ -67,6 +67,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { confirmDialog } from '@/utils/confirm.js'
 
 const API_BASE = '/api/sys-knowledge/base-knowledge'
 
@@ -163,7 +164,14 @@ async function save() {
 }
 
 async function confirmDelete(item) {
-  if (!confirm(`Delete "${item.key}"?`)) return
+  const confirmed = await confirmDialog({
+    title: 'Delete entry',
+    message: `Delete "${item.key}"?`,
+    detail: 'This action cannot be undone.',
+    confirmText: 'Delete',
+    danger: true,
+  })
+  if (!confirmed) return
   try {
     const res = await fetch(`${API_BASE}/${item.id}`, { method: 'DELETE' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)

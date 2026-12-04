@@ -77,6 +77,8 @@
             <input v-model.trim="form.email" class="field-input" type="email" /></label>
           <label class="field"><span class="field-label">Password</span>
             <input v-model="form.password" class="field-input" type="password" /></label>
+          <label class="field"><span class="field-label">Confirm password</span>
+            <input v-model="form.confirmPassword" class="field-input" type="password" /></label>
           <label class="field"><span class="field-label">Role (fixed after creation)</span>
             <select v-model="form.role" class="field-input">
               <option value="user">user</option>
@@ -141,6 +143,8 @@
         <div class="modal-body">
           <label class="field"><span class="field-label">New password (min 8 chars)</span>
             <input v-model="form.password" class="field-input" type="password" /></label>
+          <label class="field"><span class="field-label">Confirm new password</span>
+            <input v-model="form.confirmPassword" class="field-input" type="password" /></label>
           <p class="hint">The user must change it on next login.</p>
           <div v-if="formError" class="form-error">{{ formError }}</div>
         </div>
@@ -199,6 +203,7 @@ const form = reactive({
   username: '',
   email: '',
   password: '',
+  confirmPassword: '',
   role: 'user',
   display_name: '',
   gender: '',
@@ -211,6 +216,7 @@ function resetForm() {
     username: '',
     email: '',
     password: '',
+    confirmPassword: '',
     role: 'user',
     display_name: '',
     gender: '',
@@ -282,9 +288,14 @@ async function submitCreate() {
     formError.value = 'username, email and password are required'
     return
   }
+  if (form.password !== form.confirmPassword) {
+    formError.value = 'Passwords do not match'
+    return
+  }
   busy.value = true
   try {
-    await createAdminUser({ ...form })
+    const { confirmPassword: _confirm, ...payload } = form
+    await createAdminUser({ ...payload })
     closeDialog()
     showSuccessToast('User created')
     await load()
@@ -321,6 +332,10 @@ async function submitPassword() {
   formError.value = ''
   if (!form.password || form.password.length < 8) {
     formError.value = 'Password must be at least 8 characters'
+    return
+  }
+  if (form.password !== form.confirmPassword) {
+    formError.value = 'Passwords do not match'
     return
   }
   busy.value = true

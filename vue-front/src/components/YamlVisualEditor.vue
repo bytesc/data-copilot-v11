@@ -89,6 +89,7 @@
 <script setup>
 import { reactive, watch } from 'vue'
 import * as jsyaml from 'js-yaml'
+import { confirmDialog } from '@/utils/confirm.js'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -170,7 +171,15 @@ function addSection() {
   emitDraft()
 }
 
-function removeSection(idx) {
+async function removeSection(idx) {
+  const confirmed = await confirmDialog({
+    title: 'Remove section',
+    message: `Remove section ${idx + 1}?`,
+    detail: 'Its elements and subsections will also be removed.',
+    confirmText: 'Remove',
+    danger: true,
+  })
+  if (!confirmed) return
   draft.sections.splice(idx, 1)
   emitDraft()
 }
@@ -189,7 +198,14 @@ function addElement(si) {
   emitDraft()
 }
 
-function removeElement(si, ei) {
+async function removeElement(si, ei) {
+  const confirmed = await confirmDialog({
+    title: 'Remove element',
+    message: `Remove element ${ei + 1} from section ${si + 1}?`,
+    confirmText: 'Remove',
+    danger: true,
+  })
+  if (!confirmed) return
   draft.sections[si].elements.splice(ei, 1)
   emitDraft()
 }
@@ -199,7 +215,14 @@ function addSubsection(si) {
   emitDraft()
 }
 
-function removeSubsection(si, ti) {
+async function removeSubsection(si, ti) {
+  const confirmed = await confirmDialog({
+    title: 'Remove subsection',
+    message: `Remove subsection ${ti + 1} from section ${si + 1}?`,
+    confirmText: 'Remove',
+    danger: true,
+  })
+  if (!confirmed) return
   draft.sections[si].subsections.splice(ti, 1)
   emitDraft()
 }
@@ -209,7 +232,14 @@ function addSubElement(si, ti) {
   emitDraft()
 }
 
-function removeSubElement(si, ti, ei) {
+async function removeSubElement(si, ti, ei) {
+  const confirmed = await confirmDialog({
+    title: 'Remove element',
+    message: `Remove element ${ei + 1} from subsection ${ti + 1}?`,
+    confirmText: 'Remove',
+    danger: true,
+  })
+  if (!confirmed) return
   draft.sections[si].subsections[ti].elements.splice(ei, 1)
   emitDraft()
 }

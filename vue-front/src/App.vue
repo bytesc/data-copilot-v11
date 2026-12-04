@@ -43,6 +43,7 @@
 
     <IcpArea />
     <ToastHost />
+    <ConfirmDialog />
 
     <button class="theme-toggle" :title="isDark ? '切换到亮色主题' : '切换到暗色主题'" @click="toggleTheme">
       <svg v-if="isDark" viewBox="0 0 24 24">
@@ -61,8 +62,10 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { configState, loadConfig, reloadConfig } from '@/utils/config.js'
 import { authState, isAuthenticated, isAdmin, logout } from '@/utils/auth.js'
+import { confirmDialog } from '@/utils/confirm.js'
 import IcpArea from '@/components/IcpArea.vue'
 import ToastHost from '@/components/ToastHost.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
 const router = useRouter()
 const isDark = ref(true)
@@ -75,6 +78,13 @@ const username = computed(() => authState.user?.username || '')
 const authEnabled = computed(() => configState.enable_auth !== false)
 
 async function onLogout() {
+  const confirmed = await confirmDialog({
+    title: 'Log out',
+    message: 'Are you sure you want to log out?',
+    confirmText: 'Log out',
+    danger: true,
+  })
+  if (!confirmed) return
   await logout()
   await reloadConfig()
   router.replace('/')

@@ -17,7 +17,18 @@
 
         <label class="field">
           <span class="field-label">Password</span>
-          <input v-model="password" class="field-input" type="password" autocomplete="current-password" required />
+          <input
+            v-model="password"
+            class="field-input"
+            type="password"
+            :autocomplete="mode === 'register' ? 'new-password' : 'current-password'"
+            required
+          />
+        </label>
+
+        <label v-if="mode === 'register'" class="field">
+          <span class="field-label">Confirm password</span>
+          <input v-model="confirmPassword" class="field-input" type="password" autocomplete="new-password" required />
         </label>
 
         <div v-if="error" class="form-error">{{ error }}</div>
@@ -56,16 +67,22 @@ const mode = ref('login')
 const username = ref('')
 const email = ref('')
 const password = ref('')
+const confirmPassword = ref('')
 const error = ref('')
 const loading = ref(false)
 
 function switchMode(next) {
   mode.value = next
   error.value = ''
+  confirmPassword.value = ''
 }
 
 async function submit() {
   error.value = ''
+  if (mode.value === 'register' && password.value !== confirmPassword.value) {
+    error.value = 'Passwords do not match'
+    return
+  }
   loading.value = true
   try {
     if (mode.value === 'login') {

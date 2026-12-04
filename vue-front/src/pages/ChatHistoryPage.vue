@@ -106,6 +106,7 @@ import {
   restoreSession,
 } from '@/utils/api.js'
 import { showErrorToast, showSuccessToast } from '@/utils/toast.js'
+import { confirmDialog } from '@/utils/confirm.js'
 
 const router = useRouter()
 
@@ -165,6 +166,14 @@ async function loadSessions() {
 }
 
 async function onDelete(s) {
+  const confirmed = await confirmDialog({
+    title: 'Delete conversation',
+    message: `Delete conversation "${s.session_id}"?`,
+    detail: s.question || '',
+    confirmText: 'Delete',
+    danger: true,
+  })
+  if (!confirmed) return
   busyId.value = s.session_id
   try {
     await deleteSession(s.session_id)
