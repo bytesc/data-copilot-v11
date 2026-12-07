@@ -113,12 +113,21 @@ async def create_user(entry: AdminCreateUser):
 
 
 @router.patch("/api/admin/users/{uid}")
-async def update_user(uid: str, entry: AdminUserUpdate):
+async def update_user(uid: str, entry: AdminUserUpdate,
+                      principal: Principal = Depends(require_admin)):
     dump = entry.model_dump()
     identity = {k: v for k, v in dump.items() if k in _IDENTITY_FIELDS and v is not None}
     profile = {k: v for k, v in dump.items() if k in _PROFILE_FIELDS and v is not None}
     if not identity and not profile:
         raise HTTPException(status_code=400, detail="No fields to update")
+    # The dedicated endpoints already forbid an admin from disabling their own
+    # account (set_status) or deleting it (delete_user). This general update can
+    # also carry a ``status`` field, so without the same guard it bypasses that
+    # protection and lets the sole admin lock themselves out.
+    if uid == principal.uid and identity.get("status") == "disabled":
+        raise HTTPException(
+            status_code=403, detail="Admins cannot disable their own account"
+        )
     user = None
     if identity:
         try:

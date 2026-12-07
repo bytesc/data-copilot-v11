@@ -263,16 +263,28 @@ def is_edit_path(path: str) -> bool:
     return any(path.startswith(prefix) for prefix in _EDIT_PATH_PREFIXES)
 
 
-# Paths that stay reachable without a token so the SPA can boot and show the
-# login screen even when ``allow_guest`` is false.
-_PUBLIC_API_PREFIXES = ("/api/config", "/api/models/")
+# Paths that stay reachable without a token even when ``allow_guest`` is false.
+# ``/api/config`` and ``/api/models/`` stay public so the SPA can boot and show
+# the login screen. The two doc-workspace READ endpoints mirror the
+# unauthenticated static ``/tmp_imgs/`` file serving: they expose only
+# random-named outline/draft files and never write access, so they are exempt
+# from the login gate as well. Only the GET routes are listed here;
+# ``save``/``outline``/``drafts`` stay login-gated.
+_PUBLIC_API_PREFIXES = (
+    "/api/config",
+    "/api/models/",
+    "/api/doc-workspace/files/",
+    "/api/doc-workspace/file/",
+)
 
 
 def is_login_gated_path(path: str) -> bool:
     """True when the path must be authenticated while ``allow_guest`` is false.
 
-    Covers the chat/query API and uploads; ``/api/config`` and ``/api/models/``
-    stay public so the frontend can render and decide to redirect to /login.
+    Covers the chat/query API and uploads; the paths in ``_PUBLIC_API_PREFIXES``
+    stay public: ``/api/config`` and ``/api/models/`` so the frontend can render
+    and decide to redirect to /login, and the doc-workspace read endpoints which
+    mirror the unauthenticated ``/tmp_imgs/`` static file serving.
     """
     if path.startswith(_PUBLIC_API_PREFIXES):
         return False

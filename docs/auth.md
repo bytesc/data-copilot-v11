@@ -106,7 +106,9 @@ flowchart LR
 - 编辑类由 `main.py` 中间件 `enforce_auth_policy` 统一强制 admin（前缀清单见
   `utils/auth.py` 的 `_EDIT_PATH_PREFIXES`），并与 `enable_edit` 配置总开关**叠加**。
 - **`allow_guest: false`（强制登录）**：同一中间件对**所有** chat/查询/上传接口（`/api/*` 除
-  `/api/config`、`/api/models/`，以及 `/upload-csv|txt/`）要求有效 token，游客返回 `401`
+  `/api/config`、`/api/models/`、文档工作区**读取**接口 `/api/doc-workspace/files/`、`/api/doc-workspace/file/*`
+  ——后两者与 `GET /tmp_imgs/{filename}` 一致，不鉴权，见 `utils/auth.py` 的 `_PUBLIC_API_PREFIXES`——以及
+  `/upload-csv|txt/`）要求有效 token，游客返回 `401`
   （`code: login_required`）；前端守卫在 `allow_guest=false` 且未登录时把任何页面重定向到 `/login`。
 - `/api/config` 的 `enable_edit` 是**调用者的有效值**：auth 开启时 `= 配置 && 是 admin`；
   auth 关闭时 `= enable_edit`（原行为）。匿名/非 admin 看到 `false`，前端据此隐藏编辑入口。
