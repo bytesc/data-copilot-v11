@@ -17,7 +17,7 @@
 #   max_line_mb   - hard cap for a single protocol line (oversized frames degrade)
 code_exec:
   timeout: 600
-  max_memory_mb: 4096
+  max_memory_mb: 8192
   cpu_rate: 120
   max_processes: 512
   max_file_mb: 64
