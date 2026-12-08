@@ -32,6 +32,7 @@ BLOCKED_MODULE_ROOTS = {
     "multiprocessing", "threading", "concurrent", "resource", "ctypes",
     # serialization / persistence
     "pickle", "cPickle", "marshal", "shelve", "dbm", "sqlite3", "xml",
+    "joblib", "cloudpickle", "dill",
     # project modules (privileged objects live here)
     "agent", "utils", "config", "data_access", "main", "front", "mcpserver",
     "doc_workspace", "vue_front",
@@ -47,12 +48,26 @@ ALLOWED_MODULE_ROOTS = {
     "uuid", "string", "copy", "typing", "warnings", "numbers",
 }
 
-# Builtins that are escape hatches or interactive blockers.
+# Builtins that are escape hatches or interactive blockers, plus the
+# serialization entry points that execute arbitrary code while deserializing.
+# ``pickle``/``joblib``/... are already blocked as modules, but their
+# unpickling entry points are also reachable as attributes on an allowed
+# library (e.g. ``pandas.read_pickle``), so they are blocked by call name too.
 BLOCKED_CALL_NAMES = {
     "eval", "exec", "compile", "__import__", "open", "input", "breakpoint",
     "globals", "locals", "vars", "getattr", "setattr", "delattr",
     "exit", "quit", "help", "memoryview", "copyright", "credits", "license",
+    "read_pickle", "to_pickle",
 }
+
+# Keyword that turns a serializer back into an arbitrary-code-execution sink
+# (``numpy.load``, ``pandas.read_pickle`` ...). A truthy literal is rejected.
+_UNSAFE_UNPICKLE_KWARG = "allow_pickle"
+
+
+def _is_falsy_literal(value):
+    """True only for a literal that is provably falsy (False / 0 / None / '')."""
+    return isinstance(value, ast.Constant) and not value.value
 
 # Dunder attributes used to climb from a value back to its globals/builtins and
 # escape the whitelist namespace.
@@ -118,7 +133,23 @@ class _ViolationVisitor(ast.NodeVisitor):
             self._add(node, f"calling '{func.id}()' is not allowed")
         elif isinstance(func, ast.Attribute) and func.attr in BLOCKED_CALL_NAMES:
             self._add(node, f"calling '{func.attr}()' is not allowed")
+        self._check_unsafe_unpickle(node)
         self.generic_visit(node)
+
+    def _check_unsafe_unpickle(self, node):
+        """Reject any call that enables unpickling (arbitrary code execution).
+
+        ``numpy.load(allow_pickle=True)`` and friends execute pickle opcodes,
+        which the import/call/attribute checks above cannot see. A truthy (or
+        non-literal) ``allow_pickle`` is refused; an explicit ``False``/``0``/
+        ``None`` keeps the safe path usable.
+        """
+        for keyword in node.keywords:
+            if keyword.arg != _UNSAFE_UNPICKLE_KWARG:
+                continue
+            if not _is_falsy_literal(keyword.value):
+                self._add(node, f"'{_UNSAFE_UNPICKLE_KWARG}=True' (unpickling) is not allowed")
+            return
 
     def visit_Attribute(self, node):
         if node.attr in BLOCKED_ATTRS:

@@ -167,8 +167,8 @@ python main.py                                                        # :8008
 ```
 
 - authserver 首启：生成 RS256 密钥 → 建鉴权库（缺失时）→ 建表 → 种子 admin（首登强制改密）。
-- Docker：`docker/docker-compose.app.yml` 含 `auth` 服务、`nginx` 将 `/auth/` 反代到 `auth:9000`；
-  后端镜像构建时把 `auth.*127.0.0.1:9000` 改写为 `auth:9000`。
+- Docker：`docker/docker-compose.auth.yml` 单独跑 `auth` 容器、前端 `nginx` 将 `/auth/` 反代到
+  `host.docker.internal:9000`；后端镜像构建时把 `auth.*127.0.0.1:9000` 改写为 `host.docker.internal:9000`。
 - 回退：`enable_auth: false` 后重启主后端。
 
 ---
@@ -192,4 +192,4 @@ python main.py                                                        # :8008
 | 本人资料 | `agent/profile_router.py`、`data_access/user_profile_db.py` |
 | 用户管理聚合 | `agent/admin_users_router.py` |
 | 前端 | `vue-front/src/utils/auth.js`、`src/main.js`、`src/router/index.js`、`src/App.vue`、`src/pages/{LoginPage,ProfilePage,UserManagePage}.vue`、`src/utils/api.js`、`src/utils/config.js` |
-| 网关/部署 | `front.py`、`docker/nginx.conf`、`docker/docker-compose.app.yml`、`docker/Dockerfile.{backend,auth}`、`docker-init.sql`、`init.sql` |
+| 网关/部署 | `front.py`、`docker/nginx.conf`、`docker/docker-compose.{auth,backend,frontend}.yml`、`docker/docker-compose.{querydb,sysdb,authdb}.yml`、`docker/Dockerfile.{backend,auth,frontend}`、`docker/docker-init.{querydb,sysdb,authdb}.sql`、`init.sql` |

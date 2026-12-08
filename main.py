@@ -464,8 +464,10 @@ async def global_exception_handler(request: Request, exc: Exception):
         content={"error": "Internal server error", "detail": str(exc)}
     )
 
-# 创建线程池，处理同步任务
-executor = ThreadPoolExecutor(max_workers=10)
+# 创建线程池，处理同步任务（DB 查询 / 文件解析 / 文档导出 / 工具调用）。
+# 这些任务以 I/O 等待为主，原值 10 在高并发下会被长查询占满并阻塞其他请求，
+# 因此放大到 32；可通过此常量按机器规格调整。
+executor = ThreadPoolExecutor(max_workers=32)
 
 
 def _run_in_llm_context(func, *args):

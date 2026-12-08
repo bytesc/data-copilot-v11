@@ -6,7 +6,7 @@ from sqlalchemy.dialects.mysql import LONGTEXT
 
 from data_access.sys_db_conn import sys_engine
 from utils.request_context import get_current_uid
-from utils.sql_safety import normalize_column_type
+from utils.db_schema import ensure_column
 
 metadata = MetaData()
 
@@ -28,37 +28,10 @@ session_operation_log = Table(
 
 def create_session_log_table():
     metadata.create_all(sys_engine)
-    _ensure_column_exists(sys_engine, "session_operation_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
-    _ensure_column_exists(sys_engine, "session_operation_log", "question", "LONGTEXT COMMENT 'question'")
-    _ensure_column_exists(sys_engine, "session_operation_log", "ans", "LONGTEXT COMMENT 'ans'")
-    _ensure_column_exists(sys_engine, "session_operation_log", "code", "LONGTEXT COMMENT 'code'")
-
-
-def _ensure_column_exists(engine, table_name, column_name, column_def):
-    import pymysql
-    url = engine.url
-    try:
-        conn = pymysql.connect(
-            host=url.host, port=url.port, user=url.username,
-            password=url.password, database=url.database
-        )
-        cursor = conn.cursor()
-        cursor.execute(f"SHOW COLUMNS FROM {table_name} LIKE '{column_name}'")
-        row = cursor.fetchone()
-        if not row:
-            cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_def}")
-        else:
-            current_type = normalize_column_type(row[1])
-            target_type = normalize_column_type(column_def.split()[0])
-            if current_type != target_type:
-                cursor.execute(f"ALTER TABLE {table_name} MODIFY COLUMN {column_name} {column_def}")
-        conn.commit()
-        conn.close()
-    except Exception as e:
-        print(
-            f"[WARNING] Failed to ensure column '{column_name}' on table "
-            f"'{table_name}': {e}"
-        )
+    ensure_column(sys_engine, "session_operation_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
+    ensure_column(sys_engine, "session_operation_log", "question", "LONGTEXT COMMENT 'question'")
+    ensure_column(sys_engine, "session_operation_log", "ans", "LONGTEXT COMMENT 'ans'")
+    ensure_column(sys_engine, "session_operation_log", "code", "LONGTEXT COMMENT 'code'")
 
 
 def record_session_operation(

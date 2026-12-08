@@ -1,26 +1,9 @@
--- Docker MySQL bootstrap.
--- Database names MUST match config/config.yaml:
---   mysql       -> singapore_land_2            (business data DB)
---   mysql_sys   -> data_copilot_v11_land_sys   (session logs, knowledge, audit)
---   readonly user -> readonly@'%' on singapore_land_2 (used by exe_sql for SELECT/SHOW)
--- Keep this file in sync with the root init.sql (system-table definitions).
+-- System database bootstrap (standalone sysdb container).
+-- Database name MUST match config/config.yaml's `mysql_sys`:
+--   mysql_sys -> data_copilot_v11_land_sys
+-- Keep the table definitions in sync with the root init.sql.
 
--- Read-only user: used by the backend exe_sql for SELECT/SHOW.
--- Grants are scoped to the business DB so the account can show tables/views there.
--- The password must match mysql_readonly in config/config.yaml.
-CREATE USER IF NOT EXISTS 'readonly'@'%' IDENTIFIED BY '123456';
--- Business database (empty container; import your own data into it).
-CREATE DATABASE IF NOT EXISTS singapore_land_2 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-GRANT SELECT, SHOW VIEW ON singapore_land_2.* TO 'readonly'@'%';
-FLUSH PRIVILEGES;
-
--- System database (must match mysql_sys).
 CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_sys DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-
--- Auth database (sensitive identity data; matches authserver/auth_config.yaml auth_mysql).
--- Tables (auth_user / refresh_token / admin_audit) are created by authserver on
--- startup; only the database itself is bootstrapped here.
-CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 USE data_copilot_v11_land_sys;
 
@@ -168,7 +151,7 @@ CREATE TABLE IF NOT EXISTS `user_profile` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户一般信息表';
 
 -- Idempotent seed: insert each attr only when it is not present yet, so
--- re-running this script does not create duplicate rows (the table has no key).
+-- re-running init.sql does not create duplicate rows (the table has no key).
 -- The target table is joined in the FROM clause (not referenced in a subquery),
 -- which MySQL allows for INSERT ... SELECT.
 INSERT INTO `brief_info` (`attr`, `value`)

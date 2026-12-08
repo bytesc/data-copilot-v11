@@ -54,7 +54,7 @@ docker run -p <前端端口>:<前端端口> --add-host=host.docker.internal:host
 仓库级部署用的前端镜像由 `../docker/Dockerfile.frontend` **多阶段构建**：先在
 `node:20-alpine` 阶段构建 `dist/`，再复制进 `nginx:alpine`，因此**不需要**预先在宿主机构建
 `dist/`（`dist/` 已被 gitignore）。容器内 nginx 监听 `<前端端口>`（默认 `8038`），由
-`../docker/nginx.conf` 反向代理后端并透传 SSE。它由 `../docker/docker-compose.app.yml` 使用，
+`../docker/nginx.conf` 反向代理后端（`host.docker.internal:8008`）与 authserver（`host.docker.internal:9000`）并透传 SSE。它由 `../docker/docker-compose.frontend.yml` 使用，
 启动命令见 [`../docs/deployment.md`](../docs/deployment.md)。
 
 > 前端产物使用**同源相对地址**访问 API，构建时**不固化后端地址**，换服务器部署无需重新构建前端。

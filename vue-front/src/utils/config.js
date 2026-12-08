@@ -45,7 +45,6 @@ function normalizeModels(models) {
     id: m?.id || '',
     name: m?.name || '',
     model: m?.model || '',
-    url: m?.url || '',
     reasoning_effort_options: Array.isArray(m?.reasoning_effort_options)
       ? [...m.reasoning_effort_options]
       : [],

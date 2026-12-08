@@ -1,0 +1,33 @@
+# 独立部署之一：查询/业务库 MySQL（只负责跑数据库）。
+# 单个独立容器，把容器 3306 发布到宿主机 3307，供任意后端连接——
+# 本机其它 stack、其它机器、甚至非 docker 启动的进程都行。与其它 stack 无共享网络。
+#
+# 后端连它时的 DSN 写 localhost:3307（config/config.yaml 的 mysql / mysql_readonly），
+# 构建时只把主机名 localhost 换成 host.docker.internal，端口沿用 config.yaml 里的值。
+services:
+  querydb:
+    image: mysql:8.0
+    container_name: data-copilot-querydb
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: "123456"
+      # 允许从其它机器/容器用 root 连接（本库可能被远程后端使用）。
+      MYSQL_ROOT_HOST: '%'
+    volumes:
+      - querydb_data:/var/lib/mysql
+      - ./docker-init.querydb.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      # 宿主机 3307 -> 容器 3306（避开宿主机本地 MySQL 的 3306）。
+      - "3307:3306"
+    command: --skip-ssl
+    healthcheck:
+      # $$ escapes compose interpolation; the container shell expands
+      # MYSQL_ROOT_PASSWORD at runtime (the literal value set above).
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  querydb_data:
+    name: data-copilot-querydb-data

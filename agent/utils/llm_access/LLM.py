@@ -146,7 +146,7 @@ def _default_reasoning_effort(cfg):
 
 
 def list_model_configs():
-    """供前端展示的模型列表（不暴露 key 文件等敏感信息）"""
+    """供前端展示的模型列表（不暴露 key 文件、上游 url 等敏感信息）"""
     current_id = get_current_model_id()
     current_effort = get_current_reasoning_effort()
     current_style = get_current_style()
@@ -155,7 +155,6 @@ def list_model_configs():
             "id": m["id"],
             "name": m["name"],
             "model": m["model"],
-            "url": m["url"],
             "reasoning_effort_options": list(m["reasoning_effort"]),
             "reasoning_effort_selected": current_effort if m["id"] == current_id else "",
             "style_options": list(m["style_temperature"].keys()),

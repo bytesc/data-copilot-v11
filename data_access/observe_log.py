@@ -11,7 +11,7 @@ from data_access.sys_db_conn import sys_engine
 from data_access.session_log import session_operation_log
 from utils.get_config import config_data
 from utils.request_context import get_current_uid
-from utils.sql_safety import normalize_column_type
+from utils.db_schema import ensure_column, drop_column_if_exists
 
 
 metadata = MetaData()
@@ -56,61 +56,13 @@ def _persist_session_record():
 
 def create_observe_log_tables():
     metadata.create_all(sys_engine)
-    _ensure_column_exists(sys_engine, "observe_session_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
-    _ensure_column_exists(sys_engine, "observe_session_log", "question", "LONGTEXT COMMENT 'question'")
-    _ensure_column_exists(sys_engine, "observe_session_log", "conversation_history", "LONGTEXT COMMENT 'conversation history' AFTER status")
-    _ensure_column_exists(sys_engine, "observe_session_log", "trimmed_context", "LONGTEXT COMMENT 'trimmed context for LLM' AFTER conversation_history")
-    _ensure_column_exists(sys_engine, "observe_session_log", "deleted", "TINYINT NOT NULL DEFAULT 0 COMMENT 'deleted flag' AFTER trimmed_context")
+    ensure_column(sys_engine, "observe_session_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
+    ensure_column(sys_engine, "observe_session_log", "question", "LONGTEXT COMMENT 'question'")
+    ensure_column(sys_engine, "observe_session_log", "conversation_history", "LONGTEXT COMMENT 'conversation history' AFTER status")
+    ensure_column(sys_engine, "observe_session_log", "trimmed_context", "LONGTEXT COMMENT 'trimmed context for LLM' AFTER conversation_history")
+    ensure_column(sys_engine, "observe_session_log", "deleted", "TINYINT NOT NULL DEFAULT 0 COMMENT 'deleted flag' AFTER trimmed_context")
     # Drop the legacy character-length token estimate; real usage lives in llm_log.
-    _drop_column_if_exists(sys_engine, "observe_session_log", "total_tokens")
-
-
-def _ensure_column_exists(engine, table_name, column_name, column_def):
-    import pymysql
-    url = engine.url
-    try:
-        conn = pymysql.connect(
-            host=url.host, port=url.port, user=url.username,
-            password=url.password, database=url.database
-        )
-        cursor = conn.cursor()
-        cursor.execute(f"SHOW COLUMNS FROM {table_name} LIKE '{column_name}'")
-        row = cursor.fetchone()
-        if not row:
-            cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_def}")
-        else:
-            current_type = normalize_column_type(row[1])
-            target_type = normalize_column_type(column_def.split()[0])
-            if current_type != target_type:
-                cursor.execute(f"ALTER TABLE {table_name} MODIFY COLUMN {column_name} {column_def}")
-        conn.commit()
-        conn.close()
-    except Exception as e:
-        print(
-            f"[WARNING] Failed to ensure column '{column_name}' on table "
-            f"'{table_name}': {e}"
-        )
-
-
-def _drop_column_if_exists(engine, table_name, column_name):
-    import pymysql
-    url = engine.url
-    try:
-        conn = pymysql.connect(
-            host=url.host, port=url.port, user=url.username,
-            password=url.password, database=url.database
-        )
-        cursor = conn.cursor()
-        cursor.execute(f"SHOW COLUMNS FROM {table_name} LIKE '{column_name}'")
-        if cursor.fetchone() is not None:
-            cursor.execute(f"ALTER TABLE {table_name} DROP COLUMN {column_name}")
-        conn.commit()
-        conn.close()
-    except Exception as e:
-        print(
-            f"[WARNING] Failed to drop column '{column_name}' on table "
-            f"'{table_name}': {e}"
-        )
+    drop_column_if_exists(sys_engine, "observe_session_log", "total_tokens")
 
 
 def _owner_matches(existing_uid, current_uid) -> bool:

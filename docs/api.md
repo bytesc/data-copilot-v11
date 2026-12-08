@@ -53,7 +53,6 @@ Base URL: `http://<host>:8008`
       "id": "deepseek-v4.1-flash",
       "name": "DeepSeek V4.1 Flash",
       "model": "deepseek-v4.1-flash",
-      "url": "https://tokenhub.tencentmaas.com/v1",
       "reasoning_effort_options": ["none", "low", "high", "max"],
       "reasoning_effort_selected": "none",
       "style_options": ["Formal", "Casual", "Technical"],
@@ -64,7 +63,6 @@ Base URL: `http://<host>:8008`
       "id": "deepseek-v4-flash",
       "name": "DeepSeek V4 Flash",
       "model": "deepseek-v4-flash",
-      "url": "https://tokenhub.tencentmaas.com/v1",
       "reasoning_effort_options": ["none", "low", "high", "max"],
       "reasoning_effort_selected": "",
       "style_options": ["Formal", "Casual", "Technical"],
@@ -89,7 +87,7 @@ Base URL: `http://<host>:8008`
 
 > GET 请求没有 `meta`，因此 `current_*` 返回默认值（第一个模型、Depth 第一个值、Style `Default`）。前端用 localStorage 的 `data-copilot-llm-config` 缓存模型配置列表和选择；启动时从后端获取并校验，不一致或选择失效时回退默认值。
 
-> **`models`**: 配置的模型列表及 Depth/Style 可选值，前端据此渲染下拉框；对应配置缺失时下拉禁用。
+> **`models`**: 配置的模型列表及 Depth/Style 可选值，前端据此渲染下拉框；对应配置缺失时下拉禁用。出于安全考虑，响应**不包含**模型上游 `url` 字段（内部地址不外泄），前端只需 `id`/`name`/`model`/`*_options`/`supports_images`。
 > **`supports_images`**: 模型是否支持图片多模态输入。前端据此渲染 Images 开关：支持时默认开启，不支持时关闭并置灰；实际提交还受请求 `meta.use_images` 控制。
 
 ### GET `/api/models/`

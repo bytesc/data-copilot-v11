@@ -81,7 +81,10 @@ def _audit(conn, actor_uid, action, target_uid=None, detail=None):
                 actor_uid=actor_uid,
                 action=action,
                 target_uid=target_uid,
-                detail=json.dumps(detail or {}, ensure_ascii=False),
+                # ``detail`` may carry non-JSON-serializable values (e.g. the
+                # ``updated_at`` datetime added to an update payload); ``default=str``
+                # keeps the audit row instead of silently dropping it.
+                detail=json.dumps(detail or {}, ensure_ascii=False, default=str),
                 created_at=_utcnow(),
             )
         )

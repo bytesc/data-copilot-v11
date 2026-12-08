@@ -1,0 +1,58 @@
+# ============================================================================
+# auth_config.docker.example.yaml - Docker deployment sample (safe to commit).
+# ----------------------------------------------------------------------------
+# This is the config the Docker authserver image is built with: Dockerfile.auth
+# copies this file over authserver/auth_config.yaml INSIDE the image, so
+# building/running the container NEVER reads or modifies your local
+# authserver/auth_config.yaml.
+#
+# auth_mysql points at the host-published port of the standalone authdb container
+# (3309) and uses `localhost`; at build time the Dockerfile rewrites ONLY the
+# host part `localhost` -> `host.docker.internal` (the port is kept verbatim).
+#
+# To customize the Docker deployment, edit THIS file (not authserver/auth_config.yaml)
+# and rebuild the auth image:
+#   docker compose -f docker/docker-compose.auth.yml -p dc-auth up -d --build
+# ============================================================================
+
+# authserver configuration
+#
+# This file is the single source of truth for the permission service. It may
+# live on a different host from the system/business databases: authserver only
+# connects to the auth database below and never to the Data-Copilot data.
+#
+# No environment variables are consulted (same convention as the main project).
+
+server:
+  host: "0.0.0.0"
+  port: 9000
+
+# Sensitive identity database. Keep this DSN here and ONLY here; the main
+# backend must not receive it (it reaches identity data over HTTP instead).
+auth_mysql: "mysql+pymysql://root:123456@localhost:3309/data_copilot_v11_land_auth"
+
+jwt:
+  algorithm: "RS256"
+  issuer: "data-copilot-auth"
+  audience: "data-copilot-api"
+  access_ttl: 900          # access token lifetime (seconds) = 15 min
+  refresh_ttl: 604800      # refresh token lifetime (seconds) = 7 days
+  private_key_file: "keys/jwt_private.pem"   # auto-generated if missing
+  public_key_file: "keys/jwt_public.pem"
+
+# Shared credential between the main backend and authserver for internal calls
+# (user management aggregation). Plain-text file, one value; the same value must
+# be configured on the main backend side. Keep it out of version control.
+service_token_file: "auth_service_token.txt"
+
+# Seed admin, created on first startup only when no admin user exists.
+# The admin is forced to change this password on first login.
+bootstrap_admin:
+  username: "admin"
+  email: "admin@example.com"
+  password: "ChangeMe123!"
+
+# Login throttling: after this many consecutive failures for a username within
+# the window, further attempts are rejected until the window elapses.
+login_max_failures: 8
+login_lockout_seconds: 300

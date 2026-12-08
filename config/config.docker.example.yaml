@@ -1,0 +1,246 @@
+# ============================================================================
+# config.docker.example.yaml - Docker deployment sample config (safe to commit).
+# ----------------------------------------------------------------------------
+# This is the config the Docker backend image is built with: Dockerfile.backend
+# copies this file over config/config.yaml INSIDE the image, so building/running
+# the containers NEVER reads or modifies your local config/config.yaml.
+#
+# Database DSNs point at the host-published ports of the standalone DB containers
+# (querydb 3307 / sysdb 3308) and use `localhost`; at build time the Dockerfile
+# rewrites ONLY the host part `localhost` -> `host.docker.internal` (the port is
+# kept verbatim), so the container reaches the DBs published on the Docker host.
+# Likewise the auth block uses loopback 127.0.0.1:9000 (authserver), rewritten to
+# host.docker.internal:9000 at build time.
+#
+# To customize the Docker deployment, edit THIS file (not config/config.yaml)
+# and rebuild the backend image:
+#   docker compose -f docker/docker-compose.backend.yml -p dc-backend up -d --build
+#
+# LLM API tokens are NOT stored here; they live as plain text files under
+# agent/utils/llm_access/ (referenced by key_file, also gitignored).
+# ============================================================================
+
+# config
+server_port: 8008
+server_host: "0.0.0.0"
+mysql: "mysql+pymysql://root:123456@localhost:3307/singapore_land_2"
+
+# Read-only user for the main database: exe_sql uses it to run read-only SQL (SELECT/SHOW).
+# Features that modify the database (create table, edit comments, import, etc.) still use the first user above.
+# Leave empty or remove to DISABLE read-only queries (no fallback to the privileged 'mysql' user;
+# exe_sql will raise and be unavailable).
+mysql_readonly: "mysql+pymysql://readonly:123456@localhost:3307/singapore_land_2"
+
+mysql_sys: "mysql+pymysql://root:123456@localhost:3308/data_copilot_v11_land_sys"
+
+# Per-statement SQL timeout in seconds. Caps how long a single SELECT on the
+# business database may run before the server aborts it, so one runaway query
+# (e.g. an accidental cross join) cannot hold a worker thread and a pooled DB
+# connection open indefinitely. Enforced on both the read-only engine (exe_sql /
+# schema exploration, including inside the code sandbox) and the privileged edit
+# engine via MySQL's per-session max_execution_time (SELECT only; servers that do
+# not support the variable ignore it). The aborted connection stays usable.
+# Set to 0 (or remove) to disable the cap.
+sql_query_timeout: 60
+
+# Socket read/write timeout in seconds for the business database connections.
+# This is a safety net against a truly stuck connection, NOT the per-query cap:
+# it is intentionally independent of sql_query_timeout so a large result set or
+# a slow-but-legitimate query is not killed mid-transfer. When this key is absent
+# the code default (300) applies; set to 0 to disable.
+sql_socket_timeout: 300
+
+static_path: "http://127.0.0.1:8008/"
+
+# Authentication (asymmetric tokens issued by the standalone authserver).
+# The backend holds only the PUBLIC key (fetched from jwks_url) and never the
+# auth database credentials.
+#   enable_auth: true  -> login available; edit endpoints require an admin login;
+#                         anonymous/guest users may still CHAT (never gated).
+#   enable_auth: false -> NO login at all: behaves exactly like before this
+#                         feature. Everyone is a guest; edit is governed only by
+#                         enable_edit (the auth block below is then not required).
+enable_auth: true
+# allow_guest - true (default): unauthenticated visitors may CHAT/query as guests.
+#                false: force login - every chat/query/upload API requires a valid
+#                token (guests get 401 / are redirected to /login). Only
+#                /api/config and /api/models/ stay public so the SPA can boot.
+# Ignored when enable_auth is false (everyone is a guest in that mode).
+allow_guest: true
+auth:
+  base_url: "http://127.0.0.1:9000"                 # authserver base (internal calls)
+  jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"
+  issuer: "data-copilot-auth"
+  audience: "data-copilot-api"
+  service_token_file: "auth_service_token.txt"      # shared with authserver (gitignored)
+  timeout: 5
+
+# Multiple LLM configs: selectable from the frontend; the first model in the list is the default.
+# Fields per model:
+#   name         - custom model display name (shown in the frontend dropdown)
+#   model        - actual model name used in API calls
+#   url          - API base url
+#   key_file     - key file name (located under agent/utils/llm_access/); when omitted, defaults to api_key_openai.txt
+#   id               - unique id (defaults to name; recommended to set explicitly for frontend reference)
+#   extra_params     - per-model extra body params (each model configures its own); omit or use {} to keep model default behavior
+#   reasoning_effort - list of selectable values for the frontend Depth dropdown (e.g. ["low", "high", "max"]);
+#                      the first value is selected by default. Omit or use [] to disable the dropdown for that model.
+#                      The frontend always appends a "Default" option (send no reasoning_effort parameter).
+#                      When extra_params also contains reasoning_effort, the dropdown is still available,
+#                      but extra_params wins when the final request body is merged.
+#   style_temperature - per-model {style name: temperature} dict for the frontend Style dropdown;
+#                      "Default" is selected by default (sends no temperature parameter).
+#                      Omit or use {} to disable the dropdown for that model.
+#                      When extra_params also contains temperature, extra_params wins when merged.
+#   supports_images  - boolean, whether the model accepts image (multimodal) input. When true,
+#                      images saved in the blackboard recent_generated_images / selected_images regions are attached to the user message.
+# Note: extra body params are now configured per model via the extra_params field in llm_models.
+# DeepSeek official docs (api-docs.deepseek.com/zh-cn/guides/thinking_mode):
+#   disable thinking  -> {"thinking": {"type": "disabled"}}
+#   effort control    -> reasoning_effort: "none" / "low" / "high" / "max"
+# Other providers (may differ, tokenhub may normalize):
+#   GLM-5.3           -> use {"thinking": {"type": "enabled"}, "reasoning_effort": "low"|"high"|"max"} (default max)
+#   OpenAI gpt-5/o    -> cannot disable, use {"reasoning_effort": "low"}
+# Set to {} / remove to keep model default behavior.
+llm_models:
+  - id: "deepseek-v4.1-flash"
+    name: "DeepSeek V4.1 Flash"          # custom model display name
+    model: "deepseek-v4.1-flash"         # actual model name used in API calls
+    url: "https://tokenhub.tencentmaas.com/v1"
+    key_file: "api_key_openai.txt"     # key file name; defaults if omitted
+    supports_images: true              # attach blackboard images (multimodal input)
+    reasoning_effort: ["none", "low", "high", "max"]
+    style_temperature: {Formal: 0.2, Casual: 0.7, Technical: 0.1}
+    extra_params: {"max_tokens": 393216}
+  - id: "deepseek-v4-flash"
+    name: "DeepSeek V4 Flash"          # custom model display name
+    model: "deepseek-v4-flash"         # actual model name used in API calls
+    url: "https://tokenhub.tencentmaas.com/v1"
+    key_file: "api_key_openai.txt"     # key file name; defaults if omitted
+    supports_images: false
+    reasoning_effort: ["none", "low", "high", "max"]
+    style_temperature: {Formal: 0.2, Casual: 0.7, Technical: 0.1}
+    extra_params: {"max_tokens": 393216}
+  - id: "glm-5.3-flash"
+    name: "glm5.3 flash"                   # custom model display name
+    model: "glm-5.3-flash"
+    url: "https://tokenhub.tencentmaas.com/v1"
+    key_file: "api_key_openai.txt"       # create the corresponding key file in that directory if needed
+    supports_images: true
+    style_temperature: {Formal: 0.2, Casual: 0.7, Technical: 0.1}
+    extra_params: {}
+  - id: "glm-5.3-flashx"
+    name: "glm5.3 flashx"                   # custom model display name
+    model: "glm-5.3-flashx"
+    url: "https://tokenhub.tencentmaas.com/v1"
+    key_file: "api_key_openai.txt"       # create the corresponding key file in that directory if needed
+    supports_images: true
+    reasoning_effort: ["low", "high", "max"]
+    extra_params: {}
+  # Proxy-routed variant of deepseek-v4.1-flash: requests go through token_proxy
+  # so the real token stays hidden. Display name ends with "P".
+  # url is the proxy base (cd token_proxy && python proxy.py); api_key_proxy.txt
+  # holds the proxy key (must match a key in token_proxy/proxy_keys/), NOT the
+  # upstream token.
+  - id: "deepseek-v4.1-flash-p"
+    name: "DeepSeek V4.1 Flash P"        # "P" = via proxy
+    model: "deepseek-v4.1-flash"
+    url: "http://127.0.0.1:8088/v1"
+    key_file: "api_key_proxy.txt"
+    supports_images: true
+    reasoning_effort: ["none", "low", "high", "max"]
+    style_temperature: {Formal: 0.2, Casual: 0.7, Technical: 0.1}
+    extra_params: {"max_tokens": 393216}
+
+# Feature toggles - set false to disable the corresponding capability.
+# Every toggle/tunable in this file has a built-in default: a missing key uses
+# its default, and a value with the wrong format (e.g. a quoted string where a
+# boolean is expected) is reported as a startup [WARNING] and replaced by the
+# default instead of aborting startup. Only the structural keys (database URLs,
+# server_host/server_port, static_path, llm_models) abort startup when invalid
+# (see config/get_config.py).
+enable_mcp: false
+enable_base_knowledge: true
+enable_web_search: true
+enable_fetch_url: true
+
+# enable_web_access_log - record web_search / fetch_webpage calls (session id,
+# query/urls, success, duration, result JSON) into the web_access_log table.
+enable_web_access_log: true
+
+enable_target_knowledge: false
+
+# enable_edit - set false to disable data/comment editing features (upload, delete table, edit comments/import)
+enable_edit: true
+
+# max_steps - cap on the frontend agent loop, counted per "step box". Each box
+# rendered on the frontend (THINK, ACTION, ACT per action, the frontend ask/act
+# boxes, OBSERVE) counts as one step: roughly one step per backend call. When the
+# count exceeds this limit the run pauses exactly like an Interrupt (waiting for
+# the user) and the counter resets. The counter also resets on any user
+# intervention (input, choice, Interrupt) and on page init / new session /
+# session resume. Document-generation boxes and the YAML outline flow are NOT
+# counted. Set to 0 (or remove) to disable the cap.
+max_steps: 99
+
+# enable_code_sandbox - run LLM-generated Python in the isolated sandbox child
+# process (recommended). Set to false to run it directly in the main process
+# instead (the legacy behavior): NO isolation, NO resource limits, NO file/network
+# guard — only enable this on a fully trusted, single-tenant deployment.
+enable_code_sandbox: true
+
+# image_downsample - downscale images (max-dimension resize) before they are
+# attached to multimodal LLM requests, to cut vision-token cost. Only affects
+# models with supports_images=true, and only the bytes sent to the model — the
+# files under tmp_imgs are never modified. Modes:
+#   "all"            - downscale in every phase (think/action/act/observe/document)
+#   "except_observe" - downscale everywhere EXCEPT the observe phase (default):
+#                      observe reviews execution results, so its images keep full
+#                      detail; every other phase sends the smaller image.
+#   "generated_only" - downscale only the images generated by the last code
+#                      execution (blackboard RECENT_GENERATED_IMAGES); images
+#                      selected by `select_images` or uploaded by the user
+#                      (blackboard SELECTED IMAGES) are sent at full resolution.
+#                      If the same image is in both, the selected image wins and
+#                      is not downscaled.
+#   "none"           - never downscale (attach original-resolution images)
+# An unknown/missing value falls back to "except_observe".
+image_downsample: "generated_only"
+
+# image_max_dimension - maximum width/height (px) of a downscaled image: the
+# longer edge is fit to this value with the aspect ratio preserved (LANCZOS).
+# Images already at or below this size are sent unchanged. Ignored when
+# image_downsample is "none". Set to 0 to disable downscaling as well.
+image_max_dimension: 1568
+
+# enable_llm_log - record every LLM call into the llm_log table in the system
+# database (time, session_id, input JSON with image base64 stripped, output,
+# token usage, first-token latency, total duration). Set false to disable.
+enable_llm_log: true
+
+# enable_llm_tph_limit - enforce a sliding one-hour cap on LLM token usage.
+# When true, endpoints that call the LLM are checked ONCE at the API entry
+# against the sum of llm_log.total_tokens over the trailing 60 minutes; if it
+# has reached llm_tph_limit the request is rejected with HTTP 429 (code
+# "llm_tph_limit"). Internal LLM calls of the same request (multiple calls,
+# retries) still count toward the hour total but are not re-checked. Non-LLM
+# endpoints are never affected. This reads llm_log, so it is a no-op when
+# enable_llm_log is false (no rows means no usage to count).
+enable_llm_tph_limit: true
+
+# llm_tph_limit - tokens per hour allowed while enable_llm_tph_limit is true.
+# Set to 0 (or remove) to disable enforcement.
+llm_tph_limit: 1000000
+
+# enable_perf_log - write API performance metrics to perf_log.csv (time, api_name, total_response_time, llm_first_chunk_time, llm_complete_time, code_exec_time, llm_input_chars)
+enable_perf_log: true
+
+# enable_sandbox_log - append every code-execution sandbox start and every sandbox
+# refusal (file/network denial by the runtime guard, or AST policy rejection) to
+# sandbox_audit.log as JSON lines, each tagged with a timestamp and session id.
+enable_sandbox_log: true
+
+# LLM code-execution sandbox settings have MOVED out of this file.
+# Resource limits, the runtime file-access guard and the network allow-list now
+# live in config/sandbox.yaml (loaded by config/sandbox_config.py). Edit that
+# file to tune the sandbox; this file keeps only the main server config.

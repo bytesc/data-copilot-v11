@@ -1,22 +1,37 @@
 # ============================================================
-# MySQL 与前后端拆成两个完全独立的部署（多个前后端栈可共用一个库）：
-#   docker/docker-compose.mysql.yml — 仅 MySQL，把容器 3306 发布到宿主机 3307
-#   docker/docker-compose.app.yml   — 后端 + nginx 前端，不含数据库、无共享网络
-# 后端连库地址由 config/config.yaml 决定：连本机 docker 库写 localhost:<宿主发布端口>
-# （docker-compose.mysql.yml 默认发布在 3307，即 localhost:3307）。构建时只把主机名 localhost
-# 换成 host.docker.internal，端口沿用 config.yaml 里写的值 —— 改发布端口只改 config.yaml 一处。
-# 连外部库写它真实的 host:port（非 localhost 不会被改写）。
+# 全部拆成 6 个完全独立的单容器部署（无共享网络，全部通过宿主机发布端口互访）：
+#   docker/docker-compose.querydb.yml — 查询/业务库 MySQL，容器 3306 发布到宿主机 3307
+#   docker/docker-compose.sysdb.yml   — 系统库 MySQL，容器 3306 发布到宿主机 3308
+#   docker/docker-compose.authdb.yml  — 鉴权库 MySQL，容器 3306 发布到宿主机 3309
+#   docker/docker-compose.auth.yml    — authserver，监听/发布 9000
+#   docker/docker-compose.backend.yml — 后端，监听/发布 8008
+#   docker/docker-compose.frontend.yml— nginx 前端，监听/发布 8038
+# 每个文件只跑一个容器，可单独启停/重建/换机器。
+# 容器间互访也走宿主机端口：backend -> host.docker.internal:3307/3308/9000，
+# frontend nginx -> host.docker.internal:8008(backend)/9000(authserver)。
 # ============================================================
-# 修改数据库配置时需要同步修改以下 3 个地方：
-#   1. config/config.yaml              — mysql / mysql_readonly / mysql_sys 连接串
-#   2. docker/docker-compose.mysql.yml — MYSQL_ROOT_PASSWORD（写死在本文件，无环境变量替换）
-#   3. docker/docker-init.sql          — CREATE DATABASE 语句、只读用户 readonly（密码与 mysql_readonly 一致）
-# 配置只来自 config/config.yaml，程序不读取任何环境变量；改配置后需 --build 重建 backend 镜像。
+# Docker 用「项目 config」，example 只是给人看的：
+#   Docker 镜像用的是 config/config.yaml 与 authserver/auth_config.yaml（由 Dockerfile 的
+#   COPY . . / COPY authserver/ . 直接带入镜像）；代码不会复制任何 *.example.yaml。
+#   Docker 是备用方式，不要求开箱即用：运行前请先按下面的参考示例改好这两份配置，再 --build。
+#   参考示例（只读，不会被代码读取）：
+#     config/config.docker.example.yaml          — 后端 Docker 场景（库地址用宿主发布端口）
+#     authserver/auth_config.docker.example.yaml — authserver Docker 场景（auth_mysql 端口 3309）
+#   配置里库地址写 localhost:<宿主发布端口>（querydb=3307 / sysdb=3308 / authdb=3309），
+#   构建时只把主机名 localhost 换成 host.docker.internal，端口沿用配置里的值 —— 改发布端口只改配置一处。
+#   连外部库写真实 host:port（非 localhost 不会被改写）。
+# ============================================================
+# 修改 Docker 配置时需要同步修改以下文件：
+#   1. config/config.yaml                   — mysql(3307) / mysql_readonly(3307) / mysql_sys(3308) 连接串及模型/开关
+#   2. authserver/auth_config.yaml          — auth_mysql(3309) 连接串
+#   3. docker/docker-compose.querydb.yml / sysdb.yml / authdb.yml — MYSQL_ROOT_PASSWORD、发布端口
+#   4. docker/docker-init.querydb.sql / sysdb.sql / authdb.sql    — CREATE DATABASE 语句、只读用户 readonly（密码与 mysql_readonly 一致）
+#   程序不读取任何环境变量；改配置后需 --build 重建 backend / auth 镜像。
 # 注意：业务库只建空库，业务数据需自行导入；系统库只建表 + brief_info 空占位，均不导入数据。
 # ============================================================
 # ============================================================
 # 静态文件目录固定为 tmp_imgs（代码中硬编码，config.yaml 不支持配置）：
-#   1. docker/docker-compose.app.yml — backend.volumes 挂载 ../tmp_imgs
+#   1. docker/docker-compose.backend.yml — backend.volumes 挂载 ../tmp_imgs
 #   2. docker/nginx.conf          — location /tmp_imgs/ 反代后端
 #   3. front.py                   — PROXY_PATHS 含 /tmp_imgs
 #   如确需改目录名，需同时改以上几处以及 main.py / utils/image_ingest.py /
@@ -24,34 +39,57 @@
 # ============================================================
 # ============================================================
 # 后端生成的绝对 URL 前缀由 config/config.yaml 的 static_path 决定（无环境变量）：
-#   局域网/公网访问时把 static_path 设为 http://<服务器地址>:8038/（结尾斜杠不能省），然后
-#   docker compose -f docker/docker-compose.app.yml -p docker-app up -d --build 重建 backend 镜像。
+#   局域网/公网访问时把 config/config.yaml 的 static_path 设为
+#   http://<服务器地址>:8038/（结尾斜杠不能省），然后
+#   docker compose -f docker/docker-compose.backend.yml -p dc-backend up -d --build 重建 backend 镜像。
 #   影响文档下载链接、聊天正文中的图表图片、交互图/CSV 链接、静态地图等（均为绝对地址）；
 #   默认 127.0.0.1:8008 仅本机浏览器可用，跨机访问必须修改。nginx/front.py 均透传 /tmp_imgs/。
 # ============================================================
 # ============================================================
-# 前端不固化后端地址：构建用同源相对地址（由 nginx 反代），换服务器无需重建前端。
+# 前端不固化后端地址：nginx 反代到 host.docker.internal:8008 / :9000，换服务器无需重建前端。
 # nginx 上传相关配置（docker/nginx.conf）：
 #   client_max_body_size 60m       — 需 ≥ 后端上限（CSV 50MB / 文档 20MB）
 #   /upload-txt/ proxy_read_timeout 600s — LLM 注释生成可能超过默认 60s
 # ============================================================
 # ============================================================
 # doc_workspace/（YAML 大纲和草稿）已挂载为 volume：
-#   docker/docker-compose.app.yml — backend.volumes
+#   docker/docker-compose.backend.yml — backend.volumes
 # ============================================================
 
-# 1) 启动 MySQL（先起库；项目名固定 docker 以沿用既有数据卷 docker_mysql_data）
-docker compose -f docker/docker-compose.mysql.yml -p docker up -d
-docker compose -f docker/docker-compose.mysql.yml -p docker logs mysql
-docker compose -f docker/docker-compose.mysql.yml -p docker down
-# 重建空库（删数据卷，慎用）
-docker compose -f docker/docker-compose.mysql.yml -p docker down -v
+# 0) 首次部署前准备：
+#   a) 参考 Docker 示例改好项目配置（Docker 用这两份，构建时打进镜像）：
+#      config/config.yaml            ← 参考 config/config.docker.example.yaml（库端口 3307/3308、auth 9000）
+#      authserver/auth_config.yaml   ← 参考 authserver/auth_config.docker.example.yaml（库端口 3309）
+#   b) 准备共享凭证（两文件内容一致，均已在 .gitignore 中）：
+#      根目录 auth_service_token.txt 与 authserver/auth_service_token.txt
 
-# 2) 启动前后端
-docker compose -f docker/docker-compose.app.yml -p docker-app up -d
-docker compose -f docker/docker-compose.app.yml -p docker-app up -d --build
-docker compose -f docker/docker-compose.app.yml -p docker-app up -d --build frontend
-docker compose -f docker/docker-compose.app.yml -p docker-app up -d --build backend
-docker compose -f docker/docker-compose.app.yml -p docker-app logs backend
-docker compose -f docker/docker-compose.app.yml -p docker-app logs frontend
-docker compose -f docker/docker-compose.app.yml -p docker-app down
+# 1) 启动 3 个数据库（各自独立，先起库；各自项目名便于管理）
+docker compose -f docker/docker-compose.querydb.yml -p dc-querydb up -d
+docker compose -f docker/docker-compose.sysdb.yml   -p dc-sysdb   up -d
+docker compose -f docker/docker-compose.authdb.yml  -p dc-authdb  up -d
+docker compose -f docker/docker-compose.querydb.yml -p dc-querydb logs querydb
+# 重建空库（删数据卷，慎用）
+docker compose -f docker/docker-compose.querydb.yml -p dc-querydb down -v
+docker compose -f docker/docker-compose.sysdb.yml   -p dc-sysdb   down -v
+docker compose -f docker/docker-compose.authdb.yml  -p dc-authdb  down -v
+
+# 2) 启动 authserver
+docker compose -f docker/docker-compose.auth.yml -p dc-auth up -d --build
+docker compose -f docker/docker-compose.auth.yml -p dc-auth logs auth
+
+# 3) 启动后端
+docker compose -f docker/docker-compose.backend.yml -p dc-backend up -d --build
+docker compose -f docker/docker-compose.backend.yml -p dc-backend logs backend
+
+# 4) 启动前端
+docker compose -f docker/docker-compose.frontend.yml -p dc-frontend up -d --build
+docker compose -f docker/docker-compose.frontend.yml -p dc-frontend logs frontend
+
+# 单独重建某个容器
+docker compose -f docker/docker-compose.backend.yml -p dc-backend up -d --build backend
+docker compose -f docker/docker-compose.frontend.yml -p dc-frontend up -d --build frontend
+
+# 停止
+docker compose -f docker/docker-compose.frontend.yml -p dc-frontend down
+docker compose -f docker/docker-compose.backend.yml -p dc-backend down
+docker compose -f docker/docker-compose.auth.yml -p dc-auth down

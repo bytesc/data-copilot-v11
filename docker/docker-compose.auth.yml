@@ -1,0 +1,28 @@
+# 独立部署之一：authserver（权限/令牌服务）。
+# 单个独立容器，监听容器内 9000，并把 9000 发布到宿主机，供后端/前端连接。
+# 只连鉴权库（authdb，宿主机 3309），不接触业务库/系统库。与其它 stack 无共享网络。
+services:
+  auth:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.auth
+    container_name: data-copilot-authserver
+    restart: unless-stopped
+    ports:
+      # 仅调试/直连时暴露；正常通过 frontend 的 /auth/ 反代访问。
+      - "9000:9000"
+    volumes:
+      # 密钥与共享凭证持久化到宿主机（两者都在 .gitignore 中）。
+      - ../authserver/keys:/app/authserver/keys
+      - ../authserver/auth_service_token.txt:/app/authserver/auth_service_token.txt:ro
+    environment:
+      - PYTHONUNBUFFERED=1
+    # 让容器内能用 host.docker.internal 访问宿主机上的鉴权库（只对 localhost DSN 生效）。
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s

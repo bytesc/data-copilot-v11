@@ -126,7 +126,7 @@ value LONGTEXT
 
 另外，`brief_info` 表（结构为 `attr` / `value`）用于存储 `db_brief`、`base_knowledge_brief`、`mcp_brief`、`custom_func_brief` 的 DB 侧内容；`_get_brief_value()` 会把它**追加**到对应 MD 内容之后（`md_fallback + "\n\n" + db_value`，是合并而非覆盖），两者一起注入。
 
-> 注：上表中的 `base_knowledge`、`doc_guide`、`code_guide`、`graph_code_guide`、`think_guide` 五张表**仅在 `enable_base_knowledge` 为 true 时由 `main.py` 启动创建**（`db_query_guide` 与本段的 `brief_info` 不受该开关影响，始终创建）。关闭 `enable_base_knowledge` 后这些表不存在，依赖它们的注入源（`BASE`、`DOC`、`THINK_KNOWLEDGE`、代码生成的 `code_guide` / `graph_code_guide`、`explore_base_knowledge`）会静默为空并打印 `[WARNING]`。手动 `init.sql` 部署受此影响；`docker/docker-init.sql` 无条件建表，不受影响。
+> 注：上表中的 `base_knowledge`、`doc_guide`、`code_guide`、`graph_code_guide`、`think_guide` 五张表**仅在 `enable_base_knowledge` 为 true 时由 `main.py` 启动创建**（`db_query_guide` 与本段的 `brief_info` 不受该开关影响，始终创建）。关闭 `enable_base_knowledge` 后这些表不存在，依赖它们的注入源（`BASE`、`DOC`、`THINK_KNOWLEDGE`、代码生成的 `code_guide` / `graph_code_guide`、`explore_base_knowledge`）会静默为空并打印 `[WARNING]`。手动 `init.sql` 部署受此影响；`docker/docker-init.sysdb.sql` 无条件建表，不受影响。
 
 ### 3. 动态注入机制：`_DynamicStr`
 
@@ -447,6 +447,6 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 | `data_access/doc_guide_db.py` | `doc_guide` 表定义 |
 | `data_access/think_guide_db.py` | `think_guide` 表定义 |
 | `data_access/sys_db_conn.py` | 系统数据库连接 |
-| `docker/docker-init.sql` | Docker 数据库初始化脚本（含业务库和系统库） |
+| `docker/docker-init.sysdb.sql` | Docker 系统库初始化脚本（会话日志/知识/审计/用户一般信息） |
 | `init.sql` | 系统数据库 `data_copilot_v11_land_sys` 的初始化脚本（含全部系统表） |
 | `main.py` | 启动时创建所有系统表（幂等，已存在的表跳过） |

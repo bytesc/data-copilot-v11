@@ -22,7 +22,7 @@ FLUSH PRIVILEGES;
 
 > 注：下文列出的 `knowledge_docs/` 下各 MD 文件为**可选的合并来源**，仓库默认不提供（该目录被 `.gitignore` 忽略，仅保留 `.gitkeep`），需自行创建；实际内容默认来自对应的系统库表；当某个 MD 文件存在且有内容时，会与表内容合并后一起注入。
 
-> 注：系统库的知识表 `base_knowledge`、`doc_guide`、`code_guide`、`graph_code_guide`、`think_guide` **仅在 `enable_base_knowledge` 为 true 时由 `main.py` 启动创建**（`db_query_guide`、`brief_info` 不受此开关影响，始终创建）。因此当 `enable_base_knowledge` 为 false 时，依赖这五张表的注入源会因表不存在而静默为空（读取时打印 `[WARNING]`）：`doc_guide`（文档生成的 `DOC`）、`code_guide` / `graph_code_guide`（`generate_and_execute`）、`think_guide`（`THINK_KNOWLEDGE`）、`base_knowledge`（`explore_base_knowledge`）——该开关虽名为「基础知识库检索」，也会连带关闭上述与之无关的指南类表。手动 `init.sql` 部署受此影响；Docker 部署使用 `docker/docker-init.sql`（无条件建表），不受影响。
+> 注：系统库的知识表 `base_knowledge`、`doc_guide`、`code_guide`、`graph_code_guide`、`think_guide` **仅在 `enable_base_knowledge` 为 true 时由 `main.py` 启动创建**（`db_query_guide`、`brief_info` 不受此开关影响，始终创建）。因此当 `enable_base_knowledge` 为 false 时，依赖这五张表的注入源会因表不存在而静默为空（读取时打印 `[WARNING]`）：`doc_guide`（文档生成的 `DOC`）、`code_guide` / `graph_code_guide`（`generate_and_execute`）、`think_guide`（`THINK_KNOWLEDGE`）、`base_knowledge`（`explore_base_knowledge`）——该开关虽名为「基础知识库检索」，也会连带关闭上述与之无关的指南类表。手动 `init.sql` 部署受此影响；Docker 部署使用 `docker/docker-init.sysdb.sql`（无条件建表），不受影响。
 
 除直接改库外，系统自带知识管理接口：`/api/sys-knowledge/{base-knowledge|db-query-guide|code-guide|graph-code-guide|think-guide|doc-guide}/…` 与 `/api/sys-knowledge/brief-info/…`（增删改查，受 `enable_edit` 开关限制；启用鉴权时还要求 **admin** 登录），前端管理页面位于 `/knowledge` 路由下（仅 admin 可见），可直接在页面上维护这些配置。
 
