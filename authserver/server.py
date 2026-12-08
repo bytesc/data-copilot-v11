@@ -26,7 +26,7 @@ import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, or_, select, update
 
 import security
 from auth_config import config
@@ -488,21 +488,36 @@ def internal_list_users(
     limit: int = Query(200),
     _cred=Depends(require_internal),
 ):
-    with engine.connect() as conn:
-        stmt = select(auth_user).order_by(auth_user.c.username)
-        rows = conn.execute(stmt).fetchall()
-    users = [_public_user(r) for r in rows]
+    # Filter and paginate in SQL instead of loading every user and slicing in
+    # Python. Limit semantics match the previous behaviour: a non-positive limit
+    # (or None) returns no rows.
+    effective_limit = max(0, limit or 0)
+    if effective_limit == 0:
+        return {"users": []}
+
+    stmt = select(auth_user)
     needle = (query or "").strip().lower()
     if needle:
-        users = [
-            u for u in users
-            if needle in (u.get("username") or "").lower()
-            or needle in (u.get("email") or "").lower()
-            or needle in (u.get("uid") or "").lower()
-        ]
+        # Escape LIKE wildcards so the search stays a literal substring match
+        # (the previous implementation used Python ``in``).
+        escaped = (
+            needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+        pattern = f"%{escaped}%"
+        stmt = stmt.where(
+            or_(
+                func.lower(auth_user.c.username).like(pattern, escape="\\"),
+                func.lower(auth_user.c.email).like(pattern, escape="\\"),
+                func.lower(auth_user.c.uid).like(pattern, escape="\\"),
+            )
+        )
     if role:
-        users = [u for u in users if u.get("role") == role]
-    return {"users": users[: max(0, limit or 0)]}
+        stmt = stmt.where(auth_user.c.role == role)
+    stmt = stmt.order_by(auth_user.c.username).limit(effective_limit)
+
+    with engine.connect() as conn:
+        rows = conn.execute(stmt).fetchall()
+    return {"users": [_public_user(r) for r in rows]}
 
 
 @app.get("/auth/internal/users/{uid}")

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from agent.agent import generate_and_execute_stream
+from agent.agent import stream_generate_and_execute_events
 from agent.document_generator import generate_document_from_context
 from agent.tools.base_knowledge.get_base_knowledge import DB_BRIEF, DB_QUERY_GUIDE, TARGET, MCP_BRIEF, CUSTOM_FUNC_BRIEF, BASE_KNOWLEDGE_BRIEF, get_db_query_guide_db, get_base_knowledge_db, base_knowledge_to_str
 from agent.tools.tools_def import engine, llm, read_only_engine
@@ -674,12 +674,11 @@ def _parse_base_knowledge_json(raw: str, valid_ids: Optional[set] = None) -> dic
 def _act_generate_and_execute(build_question, session_id: str, tables, selected_fields, request_json: str = "", research_guide: str = "", blackboard=None, images=None):
     yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'generate', 'type': 'status', 'content': 'Generating and executing code...'}, ensure_ascii=False)}\n\n"
     context_text = build_question(0)
-    full_code = ""
-    full_ans = ""
-    exec_error = None
-    exec_error_kind = ""
-    generated_images = []
-    for event in generate_and_execute_stream(
+    result = {}
+    # Single shared driver (see agent.agent.stream_generate_and_execute_events);
+    # it aggregates the run, enriches the terminal ``done`` event with ``result``
+    # and records the session operation, so the direct API endpoint stays in sync.
+    for event in stream_generate_and_execute_events(
         context_text, tables, retries=2,
         selected_fields=selected_fields,
         research_guide=research_guide,
@@ -687,50 +686,12 @@ def _act_generate_and_execute(build_question, session_id: str, tables, selected_
         images=images,
         question_builder=build_question,
         session_id=session_id,
+        request_url="/api/act/stream/",
+        request_json=request_json,
+        result_out=result,
     ):
-        if event.get("sub_type") == "code_chunk":
-            if exec_error:
-                full_code = ""
-                full_ans = ""
-                exec_error = None
-                exec_error_kind = ""
-                generated_images = []
-            full_code += event.get("content", "")
-        if event.get("sub_type") == "code_complete":
-            full_code = event.get("content", "")
-        if event.get("sub_type") == "exec_chunk":
-            full_ans += event.get("content", "")
-        if event.get("sub_type") in ("code_exe_error", "code_gen_error"):
-            exec_error = event.get("content", "")
-            if event.get("error_kind"):
-                exec_error_kind = event["error_kind"]
-        if event.get("type") == "error":
-            exec_error = event.get("error") or event.get("content", exec_error or "code generation/execution failed")
-            if event.get("error_kind"):
-                exec_error_kind = event["error_kind"]
-
-        if event.get("type") == "done" and event.get("sub_phase") == "exec":
-            full_code = event.get("code", full_code)
-            full_ans = event.get("content", full_ans)
-            generated_images = event.get("images", generated_images)
-            event = {
-                **event,
-                "result": {
-                    "code": full_code,
-                    "exec_result": full_ans,
-                    "error": exec_error,
-                    "error_kind": exec_error_kind,
-                    "images": generated_images,
-                }
-            }
         yield f"data: {json.dumps({**event}, ensure_ascii=False)}\n\n"
-    if exec_error:
-        record_msg = _tag_error(exec_error_kind, exec_error)
-        record_session_operation(session_id, "/api/act/stream/", request_json, ans=full_ans, code=full_code, result_type="error", msg=record_msg[:500])
-    else:
-        record_session_operation(session_id, "/api/act/stream/", request_json, ans=full_ans, code=full_code, result_type="success")
-
-    return {"full_code": full_code, "full_ans": full_ans, "exec_error": exec_error, "exec_error_kind": exec_error_kind, "images": generated_images}
+    return result
 
 
 def _act_generate_document(conversation_history, session_id, title: str = "", request_json: str = ""):

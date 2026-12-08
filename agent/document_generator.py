@@ -1286,8 +1286,19 @@ async def save_workspace_file(filename: str, request: Request):
     path = _client_workspace_path(filename)
     if path is None:
         return JSONResponse(content={"error": "Invalid filename"}, status_code=400)
-    body = await request.json()
-    content = body.get("content", "")
+    # This route is exempt from the {meta, data} envelope middleware, so accept
+    # BOTH the envelope form {"meta": {...}, "data": {"content": ...}} (what the
+    # SPA's global fetch interceptor sends) and a plain {"content": ...} body
+    # (what the documented handler contract implies for a direct API caller).
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(content={"error": "Invalid JSON body"}, status_code=400)
+    if isinstance(body, dict) and isinstance(body.get("data"), dict):
+        body = body["data"]
+    content = body.get("content", "") if isinstance(body, dict) else ""
+    if not isinstance(content, str):
+        return JSONResponse(content={"error": "'content' must be a string"}, status_code=400)
     try:
         await run_in_threadpool(_write_workspace_file, path, content)
         return JSONResponse(content={"saved": filename})

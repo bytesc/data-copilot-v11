@@ -217,6 +217,41 @@ def authenticate(token: Optional[str], check_revocation: bool = False) -> Option
     return principal
 
 
+_UNSET = object()
+
+
+def resolve_principal(request, check_revocation: bool = False) -> Optional[Principal]:
+    """Authenticate a request's bearer token once, caching on ``request.state``.
+
+    The middleware that runs first (``enforce_auth_policy``) resolves the
+    principal and stores it on ``request.scope["state"]``; every later middleware
+    and handler built from the same scope reuses that result instead of verifying
+    the token again. A cached non-revocation principal is upgraded in place the
+    first time a caller needs the revocation check, so at most one extra
+    verification ever happens.
+
+    Runs synchronously; callers on the event loop must wrap it in a threadpool so
+    a JWKS cache miss cannot block the loop.
+    """
+    cached = getattr(request.state, "auth_principal", _UNSET)
+    if cached is not _UNSET:
+        if check_revocation and not getattr(request.state, "auth_revocation_checked", False):
+            principal = authenticate(
+                bearer_token(request.headers.get("authorization")), True
+            )
+            request.state.auth_principal = principal
+            request.state.auth_revocation_checked = True
+            return principal
+        return cached
+    principal = authenticate(
+        bearer_token(request.headers.get("authorization")), check_revocation
+    )
+    request.state.auth_principal = principal
+    if check_revocation:
+        request.state.auth_revocation_checked = True
+    return principal
+
+
 # --------------------------------------------------------------------------
 # FastAPI dependencies
 # --------------------------------------------------------------------------

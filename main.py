@@ -41,14 +41,14 @@ from utils.auth import (
     authenticate,
     auth_enabled,
     bearer_token,
-    get_optional_user,
     is_edit_path,
     is_login_gated_path,
     require_user,
+    resolve_principal,
 )
 from utils.request_context import set_current_uid
 
-from agent.agent import  generate_and_execute_stream, get_db
+from agent.agent import stream_generate_and_execute_events, get_db
 from utils.process_file import process_file_content
 from agent.utils.llm_access.LLM import (
     list_model_configs,
@@ -100,6 +100,20 @@ _LLM_ENDPOINT_PREFIXES = (
 
 def _is_llm_endpoint(path):
     return any(path.startswith(prefix) for prefix in _LLM_ENDPOINT_PREFIXES)
+
+
+# JSON POST endpoints that define their OWN request body instead of the {meta,
+# data} envelope. The doc-workspace save handler accepts a plain
+# ``{"content": "..."}`` body (or the already-unwrapped ``{"data": {...}}`` form),
+# so these paths are exempt from envelope unwrapping: a direct API caller that
+# follows the handler's contract is not rejected with 400 ``envelope_required``.
+_RAW_JSON_BODY_PREFIXES = (
+    "/api/doc-workspace/save/",
+)
+
+
+def _is_raw_json_body(path):
+    return any(path.startswith(prefix) for prefix in _RAW_JSON_BODY_PREFIXES)
 
 
 def _require_edit_enabled():
@@ -275,11 +289,18 @@ async def unified_request_envelope(request: Request, call_next):
     # (streaming) LLM calls, like the model/Depth/Style selection above.
     set_current_phase(_phase_from_path(request.url.path))
     # Stamp the caller's uid onto rows written downstream (session / observe /
-    # report / llm / web-access logs). Anonymous/guest requests get None.
-    _principal = authenticate(bearer_token(request.headers.get("authorization")))
+    # report / llm / web-access logs). Anonymous/guest requests get None. The
+    # principal is resolved once (cached on request.state by the auth middleware
+    # that runs first) and in a threadpool so a JWKS cache miss cannot block the
+    # event loop.
+    _principal = await run_in_threadpool(resolve_principal, request, False)
     set_current_uid(_principal.uid if _principal else None)
     content_type = request.headers.get("content-type", "").lower()
-    if request.method in ("POST", "PUT", "PATCH") and content_type.startswith("application/json"):
+    if (
+        request.method in ("POST", "PUT", "PATCH")
+        and content_type.startswith("application/json")
+        and not _is_raw_json_body(request.url.path)
+    ):
         body = await request.body()
         try:
             payload = json.loads(body) if body else None
@@ -406,9 +427,13 @@ async def enforce_auth_policy(request: Request, call_next):
     """
     if auth_enabled():
         path = request.url.path
-        token = bearer_token(request.headers.get("authorization"))
-        if is_edit_path(path):
-            principal = await run_in_threadpool(authenticate, token, True)
+        # Resolve (and cache on request.state) the principal once. The edit path
+        # needs the revocation check; the login gate does not. The envelope
+        # middleware that runs next reuses this cached result instead of
+        # verifying the token a second time.
+        edit_path = is_edit_path(path)
+        principal = await run_in_threadpool(resolve_principal, request, edit_path)
+        if edit_path:
             if principal is None:
                 return JSONResponse(
                     status_code=401,
@@ -420,7 +445,6 @@ async def enforce_auth_policy(request: Request, call_next):
                     content={"error": "Admin privilege required", "code": "forbidden"},
                 )
         elif not allow_guest() and is_login_gated_path(path):
-            principal = await run_in_threadpool(authenticate, token, False)
             if principal is None:
                 return JSONResponse(
                     status_code=401,
@@ -902,17 +926,15 @@ def get_session_history(request: Request, session_id: str,
 
 @app.get("/api/session/{session_id}/generated-files")
 def get_session_generated_files(request: Request, session_id: str,
-                                principal: Optional[Principal] = Depends(get_optional_user)):
-    # This is a chat-support endpoint (lists files for the CURRENT session), so
-    # guests must reach it for their own (uid-less) session. Ownership is still
-    # enforced: an authenticated user may only read their own session, an admin
-    # may read any, and a guest only sessions that have no owner.
-    if principal is None or not principal.is_admin:
+                                principal: Principal = Depends(require_user)):
+    # Session endpoints all require login now. Guests are one-shot and leave no
+    # queryable session record, so a guest session cannot be listed here either.
+    # Ownership is still enforced: an authenticated user may only read their own
+    # session, an admin may read any; a missing session, another user's session
+    # and a guest (uid-less) session all return 404 to avoid leaking existence.
+    if not principal.is_admin:
         exists, owner = get_session_owner(session_id)
-        if not exists:
-            return JSONResponse(status_code=404, content={"error": "Session not found"})
-        allowed = owner is None if principal is None else owner == principal.uid
-        if not allowed:
+        if not exists or owner != principal.uid:
             return JSONResponse(status_code=404, content={"error": "Session not found"})
     files = get_generated_files(session_id)
     return JSONResponse(content={"files": files})
@@ -1121,42 +1143,17 @@ async def upload_txt(
 
 @perf_api("/api/generate-and-execute/stream/")
 def _event_stream_generate_and_execute(question: str, tables: Optional[List[str]], selected_fields: Optional[Dict[str, Any]] = None, selected_functions: Optional[List[str]] = None, session_id: str = "", request_url: str = "", request_json: str = ""):
-    full_code = ""
-    full_ans = ""
-    exec_error = None
-    exec_error_kind = ""
-    for event in generate_and_execute_stream(question, tables, selected_fields=selected_fields, selected_functions=selected_functions, session_id=session_id):
-        sub_type = event.get("sub_type")
-        if sub_type == "code_chunk":
-            if exec_error:
-                full_code = ""
-                full_ans = ""
-                exec_error = None
-                exec_error_kind = ""
-            full_code += event.get("content", "")
-        if sub_type == "code_complete":
-            full_code = event.get("content", full_code)
-        if sub_type == "exec_chunk":
-            full_ans += event.get("content", "")
-        if sub_type in ("code_exe_error", "code_gen_error"):
-            exec_error = event.get("content", "")
-            if event.get("error_kind"):
-                exec_error_kind = event["error_kind"]
-        if event.get("type") == "done" and event.get("sub_phase") == "exec":
-            full_code = event.get("code", full_code)
-            full_ans = event.get("content", full_ans)
-        if event.get("type") == "error":
-            exec_error = event.get("error") or event.get("content", exec_error or "code generation/execution failed")
-            if event.get("error_kind"):
-                exec_error_kind = event["error_kind"]
+    # Delegates to the single shared driver in agent.agent used by the act phase
+    # too, so the two endpoints no longer keep parallel aggregation/logging code.
+    for event in stream_generate_and_execute_events(
+        question, tables,
+        selected_fields=selected_fields,
+        selected_functions=selected_functions,
+        session_id=session_id,
+        request_url=request_url,
+        request_json=request_json,
+    ):
         yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-    if exec_error:
-        record_msg = exec_error
-        if exec_error_kind and not record_msg.startswith(f"[{exec_error_kind}]"):
-            record_msg = f"[{exec_error_kind}] {record_msg}"
-        record_session_operation(session_id, request_url, request_json, ans=full_ans, code=full_code, result_type="error", msg=record_msg[:500])
-    else:
-        record_session_operation(session_id, request_url, request_json, ans=full_ans, code=full_code, result_type="success")
 
 
 

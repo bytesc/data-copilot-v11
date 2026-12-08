@@ -16,6 +16,7 @@ from .tools.copilot.utils.sandbox.policy import ALLOWED_MODULE_ROOTS
 from .tools.copilot.sql_code import get_db_info_prompt
 from .tools.copilot.utils.parse_output import parse_generated_python_code
 from utils.perf_log import record_code_exec
+from data_access.session_log import record_session_operation
 
 from .tools.get_function_info import get_function_info, FUNCTION_DICT, FUNCTION_IMPORT, ASSIST_FUNCTION_DICT, IMPORTANT_FUNC
 
@@ -515,4 +516,101 @@ def generate_and_execute_stream(context_text, tables=None, retries=2,
         "phase": "act",
         "sub_phase": "exec",
     }
+
+
+def stream_generate_and_execute_events(question, tables=None, retries=2,
+                                       selected_fields=None, selected_functions=None,
+                                       research_guide=None, blackboard=None, images=None,
+                                       question_builder=None, session_id="",
+                                       request_url="", request_json="", result_out=None):
+    """Single code-gen/execute driver shared by the act phase and the direct API.
+
+    The former `/api/act/stream/` and `/api/generate-and-execute/stream/` paths
+    each re-implemented the same event aggregation and session logging. This
+    function is now the one implementation: it iterates
+    :func:`generate_and_execute_stream`, yields every event unchanged except the
+    terminal ``done`` event (which is enriched with a ``result`` summary), and
+    records the session operation once, after the stream is exhausted.
+
+    ``result_out`` (a dict), when given, receives the aggregate so a plain
+    ``for`` loop can read it after exhaustion.
+    """
+    full_code = ""
+    full_ans = ""
+    exec_error = None
+    exec_error_kind = ""
+    generated_images = []
+
+    for event in generate_and_execute_stream(
+        question, tables, retries=retries,
+        selected_fields=selected_fields,
+        selected_functions=selected_functions,
+        research_guide=research_guide,
+        blackboard=blackboard,
+        images=images,
+        question_builder=question_builder,
+        session_id=session_id,
+    ):
+        sub_type = event.get("sub_type")
+        if sub_type == "code_chunk":
+            if exec_error:
+                full_code = ""
+                full_ans = ""
+                exec_error = None
+                exec_error_kind = ""
+                generated_images = []
+            full_code += event.get("content", "")
+        if sub_type == "code_complete":
+            full_code = event.get("content", full_code)
+        if sub_type == "exec_chunk":
+            full_ans += event.get("content", "")
+        if sub_type in ("code_exe_error", "code_gen_error"):
+            exec_error = event.get("content", "")
+            if event.get("error_kind"):
+                exec_error_kind = event["error_kind"]
+        if event.get("type") == "error":
+            exec_error = event.get("error") or event.get(
+                "content", exec_error or "code generation/execution failed"
+            )
+            if event.get("error_kind"):
+                exec_error_kind = event["error_kind"]
+
+        if event.get("type") == "done" and event.get("sub_phase") == "exec":
+            full_code = event.get("code", full_code)
+            full_ans = event.get("content", full_ans)
+            generated_images = event.get("images", generated_images)
+            event = {
+                **event,
+                "result": {
+                    "code": full_code,
+                    "exec_result": full_ans,
+                    "error": exec_error,
+                    "error_kind": exec_error_kind,
+                    "images": generated_images,
+                },
+            }
+        yield event
+
+    if exec_error:
+        record_msg = exec_error
+        if exec_error_kind and not record_msg.startswith(f"[{exec_error_kind}]"):
+            record_msg = f"[{exec_error_kind}] {record_msg}"
+        record_session_operation(
+            session_id, request_url, request_json,
+            ans=full_ans, code=full_code, result_type="error", msg=record_msg[:500],
+        )
+    else:
+        record_session_operation(
+            session_id, request_url, request_json,
+            ans=full_ans, code=full_code, result_type="success",
+        )
+
+    if result_out is not None:
+        result_out.update({
+            "full_code": full_code,
+            "full_ans": full_ans,
+            "exec_error": exec_error,
+            "exec_error_kind": exec_error_kind,
+            "images": generated_images,
+        })
 

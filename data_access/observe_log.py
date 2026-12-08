@@ -9,6 +9,7 @@ from sqlalchemy.dialects.mysql import LONGTEXT, TINYINT
 
 from data_access.sys_db_conn import sys_engine
 from data_access.session_log import session_operation_log
+from utils.get_config import config_data
 from utils.request_context import get_current_uid
 from utils.sql_safety import normalize_column_type
 
@@ -35,6 +36,22 @@ observe_session_log = Table(
 # session row. Logging is low volume, so a single process-wide lock is enough
 # and avoids per-session bookkeeping.
 _session_lock = threading.RLock()
+
+
+def _persist_session_record():
+    """Whether this request's queryable session records should be stored.
+
+    Guests (unauthenticated while authentication is enabled) are one-shot by
+    design: their conversations leave no queryable session/history record, so
+    the session endpoints require login uniformly and no uid-less row can be
+    read back by another anonymous caller (previously every guest session had
+    ``uid = NULL`` and was mutually visible). When authentication is disabled
+    there is no guest concept, so the legacy behaviour (persist every session)
+    is preserved.
+    """
+    if not config_data.get("enable_auth", True):
+        return True
+    return get_current_uid() is not None
 
 
 def create_observe_log_tables():
@@ -96,14 +113,34 @@ def _drop_column_if_exists(engine, table_name, column_name):
         )
 
 
+def _owner_matches(existing_uid, current_uid) -> bool:
+    """Whether the caller may overwrite an existing session row.
+
+    A session row belongs to the uid that created it; ``None`` == ``None`` matches
+    the auth-disabled mode where every session is a uid-less guest session and
+    there is no multi-user concept. Any other mismatch means the client supplied
+    someone else's ``session_id``, so the write must be refused (the read side is
+    already owner-checked; this closes the write side, which previously let any
+    logged-in user overwrite another user's conversation).
+    """
+    return existing_uid == current_uid
+
+
 def log_observe_session(session_id, question="", status="active"):
     if not session_id:
+        return
+    # Guests are one-shot: leave no queryable session record (see
+    # _persist_session_record).
+    if not _persist_session_record():
         return
     try:
         with sys_engine.connect() as conn:
             with _session_lock:
                 existing = conn.execute(
-                    select(observe_session_log.c.id).where(
+                    select(
+                        observe_session_log.c.id,
+                        observe_session_log.c.uid,
+                    ).where(
                         observe_session_log.c.session_id == session_id
                     )
                 ).fetchone()
@@ -118,6 +155,12 @@ def log_observe_session(session_id, question="", status="active"):
                             updated_at=datetime.now(),
                         )
                     )
+                elif not _owner_matches(existing.uid, get_current_uid()):
+                    print(
+                        f"[WARNING] Refusing to update session '{session_id}': "
+                        "it belongs to another user"
+                    )
+                    return
                 else:
                     conn.execute(
                         observe_session_log.update().where(
@@ -135,13 +178,20 @@ def log_observe_session(session_id, question="", status="active"):
 def save_session_context(session_id, conversation_history, trimmed_context):
     if not session_id:
         return
+    # Guests are one-shot: their history is never stored, so no uid-less session
+    # can be listed or reconstructed (see _persist_session_record).
+    if not _persist_session_record():
+        return
     try:
         history_json = json.dumps(conversation_history or [], ensure_ascii=False)
         context_json = json.dumps(trimmed_context or [], ensure_ascii=False)
         with sys_engine.connect() as conn:
             with _session_lock:
                 existing = conn.execute(
-                    select(observe_session_log.c.id).where(
+                    select(
+                        observe_session_log.c.id,
+                        observe_session_log.c.uid,
+                    ).where(
                         observe_session_log.c.session_id == session_id
                     )
                 ).fetchone()
@@ -156,6 +206,12 @@ def save_session_context(session_id, conversation_history, trimmed_context):
                             updated_at=datetime.now(),
                         )
                     )
+                elif not _owner_matches(existing.uid, get_current_uid()):
+                    print(
+                        f"[WARNING] Refusing to overwrite session '{session_id}': "
+                        "it belongs to another user"
+                    )
+                    return
                 else:
                     conn.execute(
                         observe_session_log.update().where(

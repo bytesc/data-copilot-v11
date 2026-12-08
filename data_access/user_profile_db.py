@@ -67,6 +67,31 @@ def get_profile(uid):
     return _serialize(row)
 
 
+def get_profiles(uids):
+    """Batch-fetch profiles for many uids in a single query.
+
+    Returns ``{uid: profile}``. The admin user list needs the profile of every
+    listed user; fetching them one by one (``get_profile`` in a loop) was an N+1
+    that issued one SELECT and one pool checkout per user. This collapses it to
+    one ``WHERE uid IN (...)`` query.
+    """
+    if sys_engine is None:
+        return {}
+    wanted = [uid for uid in dict.fromkeys(uids or []) if uid]
+    if not wanted:
+        return {}
+    with sys_engine.connect() as conn:
+        rows = conn.execute(
+            select(user_profile).where(user_profile.c.uid.in_(wanted))
+        ).fetchall()
+    profiles = {}
+    for row in rows:
+        data = _serialize(row)
+        if data and data.get("uid"):
+            profiles[data["uid"]] = data
+    return profiles
+
+
 def ensure_profile(uid):
     """Return the profile row, creating an empty one on first access."""
     if sys_engine is None or not uid:

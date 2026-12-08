@@ -10,8 +10,14 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
-from data_access.user_profile_db import delete_profile, get_profile, update_profile
+from data_access.user_profile_db import (
+    delete_profile,
+    get_profile,
+    get_profiles,
+    update_profile,
+)
 from utils import auth_client
 from utils.auth import Principal, require_admin
 from utils.auth_client import AuthServiceError
@@ -55,11 +61,14 @@ class StatusChange(BaseModel):
     status: str
 
 
-def _merge(user):
+def _merge(user, profiles=None):
     if not user:
         return user
     uid = user.get("uid")
-    profile = get_profile(uid) or {}
+    if profiles is not None:
+        profile = profiles.get(uid) or {}
+    else:
+        profile = get_profile(uid) or {}
     merged = dict(user)
     for field in _PROFILE_FIELDS:
         merged[field] = profile.get(field)
@@ -80,7 +89,11 @@ async def list_users(
         users = await auth_client.list_users(query=query, role=role, limit=limit)
     except AuthServiceError as exc:
         raise _service_http_error(exc)
-    return {"users": [_merge(u) for u in users]}
+    # Fetch every profile in ONE batch query (no per-user N+1), and run the
+    # blocking DB work in a threadpool so a large user list cannot stall the
+    # event loop for concurrent requests (including SSE streams).
+    profiles = await run_in_threadpool(get_profiles, [u.get("uid") for u in users])
+    return {"users": [_merge(u, profiles) for u in users]}
 
 
 @router.get("/api/admin/users/{uid}")
