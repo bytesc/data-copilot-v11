@@ -276,16 +276,37 @@ def require_viewer(authorization: Optional[str] = Header(None)) -> Principal:
     401), exactly like ``require_user``. When ``enable_auth`` is false the whole
     deployment reverts to the pre-auth behaviour where everyone is a guest; a
     synthetic guest principal (``uid=None``) is returned instead of rejecting
-    the request. Sessions are still persisted in that mode (see
-    ``data_access.observe_log._persist_session_record``), so without this fallback
-    the stored history would be written but unreachable. A ``uid=None`` guest has
-    no owner filter, i.e. it sees every (uid-less) session, matching the legacy
-    single-user mode.
+    the request. Sessions are still persisted in that mode, so without this
+    fallback the stored history would be written but unreachable. A ``uid=None``
+    guest has no owner filter, i.e. it sees every (uid-less) session, matching the
+    legacy single-user mode.
     """
     principal = authenticate(bearer_token(authorization))
     if principal is not None:
         return principal
     if not _ENABLE_AUTH:
+        return Principal(uid=None, username="", role="guest", token_version=1)
+    raise HTTPException(status_code=401, detail="Authentication required")
+
+
+def require_viewer_or_guest(authorization: Optional[str] = Header(None)) -> Principal:
+    """Dependency for the read-by-session-id endpoints (history / files).
+
+    A logged-in caller (admin or user) is returned as-is. An unauthenticated
+    caller is admitted ONLY as a guest: when ``allow_guest`` is false guests are
+    rejected with 401 (and the auth middleware blocks such paths first);
+    otherwise a synthetic guest principal (``uid=None``) is returned so the guest
+    can open a specific session by its ``session_id``.
+
+    The *session list* endpoints deliberately keep ``require_viewer`` and stay
+    login-only, so a guest cannot enumerate history. The endpoint then applies
+    the ownership check (``main._can_read_session``): a guest may read only
+    uid-less (guest-owned) sessions, never a logged-in user's conversation.
+    """
+    principal = authenticate(bearer_token(authorization))
+    if principal is not None:
+        return principal
+    if not _ENABLE_AUTH or _ALLOW_GUEST:
         return Principal(uid=None, username="", role="guest", token_version=1)
     raise HTTPException(status_code=401, detail="Authentication required")
 

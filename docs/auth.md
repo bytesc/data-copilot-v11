@@ -66,7 +66,8 @@ flowchart LR
 - **归属列**：系统库的会话/日志表（`observe_session_log`、`session_operation_log`、
   `report_generation_log`、`llm_log`、`web_access_log`）在 `session_id` 后带 `uid` 列记录「主人」，
   由请求级上下文（`utils/request_context.py`，中间件从 token 解析）自动写入；匿名/游客与旧数据为
-  `NULL`。它用于记录归属，**当前不改变会话可见性**（匿名可聊，会话仍按随机 `session_id` 全局访问）。
+  `NULL`。**游客会话也会落库**（`uid = NULL`），列表仍按 `uid` 归属过滤，单条会话按随机
+  `session_id` 授权访问（见 §5「历史归属」）。
 - 默认库名：系统库 `data_copilot_v11_land_sys`、鉴权库 `data_copilot_v11_land_auth`（均可在配置中改）。
 
 ---
@@ -95,11 +96,12 @@ flowchart LR
 | 能力 | 匿名/guest | 登录 user | admin |
 |------|:---------:|:---------:|:-----:|
 | Chat / Agent 流 / 只读查数 | ✅ | ✅ | ✅ |
-| 会话列表 / 历史 / Web 历史（按 `uid` 归属） | ❌ 401 | 仅自己（不含已删除） | 全部（含已删除） |
+| 会话列表 / Web 历史（按 `uid` 归属） | ❌ 401 | 仅自己（不含已删除） | 全部（含已删除） |
+| 单会话历史 / Files（按 `session_id`） | 仅 `uid=NULL` 的访客会话 | 仅自己 | 全部 |
 | 本人资料 `/api/profile/` | ❌ 401 | ✅ | ✅ |
 | 编辑类（`/api/db-overview/`、`/api/table/*`、`/api/comment-manage/*`、`/upload-csv/`、`/upload-txt/`、`/api/sys-knowledge/*`、`/api/admin/*`） | ❌ 401 | ❌ 403 | ✅ |
 
-- **历史归属**：会话/日志表带 `uid`；`/api/sessions/`、`/api/session/*/history`、删除/恢复、`/api/web-access-logs/` 均**需登录**，普通用户只能访问自己的（他人会话返回 `404`）且**看不到已删除的会话**（`include_deleted` 对普通用户无效），admin 看**全部（含已删除）**，游客 `401`。（`/api/session/*/generated-files` 为聊天过程接口，游客可读无主会话、登录用户读自己的。）
+- **历史归属**：会话/日志表带 `uid`；游客会话也以 `uid=NULL` 落库。**列表类**（`/api/sessions/`、`/api/web-access-logs/`、删除/恢复）均**需登录**：普通用户只能访问自己的（他人会话返回 `404`）且**看不到已删除的会话**（`include_deleted` 对普通用户无效），admin 看**全部（含已删除）**，游客 `401`。**按 `session_id` 读取单会话**（`/api/session/*/history`、`/api/session/*/generated-files`）**无需登录**：admin 可读任意会话，登录用户只读自己的（他人 `404`），游客只能读 `uid=NULL` 的访客会话（其余 `404`）——因此游客不能枚举历史，但凭已知的随机 `session_id` 可继续自己的对话（见 `main.py` 的 `_can_read_session` 与 `utils/auth.py` 的 `require_viewer_or_guest`）。
 - **身份不可切换**：`role` 创建时固定，无改角色接口。
 - **admin 自我保护**：admin **不能删除自己**（`DELETE` 返回 `403`）、**不能停用自己**（`status=disabled` 返回 `403`）。
 
@@ -178,7 +180,7 @@ python main.py                                                        # :8008
 - **当前按内网 HTTP 部署**：token 明文过网、localStorage 可被 XSS 读取。缓解：access 短 TTL、
   refresh 轮换、快速吊销、登录限流、敏感信息不进 JWT。**建议生产加 TLS**（nginx 加证书即可，代码零改）。
 - 主后端**不持有鉴权库凭证**，降低横向风险；authserver 只连鉴权库。
-- 会话暂为全局可见（因允许匿名 chat，`session_id` 随机不可猜）；仅编辑类与用户管理受 admin 保护。
+- 游客会话以 `uid=NULL` 落库：会话**列表**需登录，**单会话**读取需持有随机 `session_id`，且游客仅能读到 `uid=NULL` 的访客会话；登录用户与 admin 按 `uid` 归属隔离。仅编辑类与用户管理受 admin 保护。
 
 ---
 

@@ -44,6 +44,7 @@ from utils.auth import (
     is_edit_path,
     is_login_gated_path,
     require_viewer,
+    require_viewer_or_guest,
     resolve_principal,
 )
 from utils.request_context import set_current_uid
@@ -607,15 +608,38 @@ async def get_models():
 
 
 def _history_owner(principal: Principal):
-    """Session ownership filter: None for admin (all); else the caller's uid.
+    """Session ownership filter for *list* queries: None for admin (all); else the
+    caller's uid.
 
-    With authentication enabled, guests are rejected by ``require_viewer`` (401),
-    so history is invisible to anonymous visitors. When ``enable_auth`` is false
-    the synthetic guest principal has ``uid=None``, which also means "no owner
-    filter" (every uid-less session is visible), matching the legacy single-user
-    behaviour.
+    Used only by the login-only list/detail/mutation endpoints (they depend on
+    ``require_viewer``), which reject guests with 401 while authentication is on.
+    When ``enable_auth`` is false the synthetic guest principal has ``uid=None``,
+    which also means "no owner filter" (every uid-less session is visible),
+    matching the legacy single-user behaviour.
+
+    The by-id read endpoints do NOT use this helper; they use
+    ``require_viewer_or_guest`` plus ``_can_read_session`` so a guest that knows a
+    session id can open a guest (uid-less) session without being able to read a
+    logged-in user's conversation.
     """
     return None if principal.is_admin else principal.uid
+
+
+def _can_read_session(principal: Principal, session_uid) -> bool:
+    """Whether ``principal`` may read a single session owned by ``session_uid``.
+
+    - admin: any session;
+    - logged-in user: only their own (uid match);
+    - guest (``uid`` is None): only guest-owned sessions (``uid IS NULL``), so a
+      guest cannot read a logged-in user's conversation even if they obtain its
+      ``session_id``. Guests have no way to enumerate ids: the list endpoints
+      stay login-only.
+    """
+    if principal.is_admin:
+        return True
+    if principal.uid is None:
+        return session_uid is None
+    return session_uid == principal.uid
 
 
 @app.get("/api/sessions/")
@@ -919,10 +943,19 @@ async def update_column_comment(table_name: str, column_name: str, entry: Commen
 
 @app.get("/api/session/{session_id}/history")
 def get_session_history(request: Request, session_id: str,
-                        principal: Principal = Depends(require_viewer)):
-    result = reconstruct_conversation_history(
-        session_id, owner_uid=_history_owner(principal)
-    )
+                        principal: Principal = Depends(require_viewer_or_guest)):
+    # Read-by-id is reachable without login so a guest can reopen a specific
+    # conversation by its session_id. Ownership still applies: a guest may read
+    # only uid-less sessions, a user only their own, an admin any (see
+    # _can_read_session). A missing session or one the caller may not read
+    # returns 404 to avoid leaking existence.
+    exists, owner = get_session_owner(session_id)
+    if not exists or not _can_read_session(principal, owner):
+        return JSONResponse(
+            status_code=404,
+            content={"error": "Session not found"}
+        )
+    result = reconstruct_conversation_history(session_id, owner_uid=None)
     if result is None:
         return JSONResponse(
             status_code=404,
@@ -933,15 +966,12 @@ def get_session_history(request: Request, session_id: str,
 
 @app.get("/api/session/{session_id}/generated-files")
 def get_session_generated_files(request: Request, session_id: str,
-                                principal: Principal = Depends(require_viewer)):
-    # Login is required when auth is enabled (guests get 401). Under
-    # ``enable_auth: false`` the caller is a guest with uid=None and may read the
-    # uid-less legacy sessions. Ownership is enforced: a non-admin may only read
-    # their own session; a missing session or another user's session returns 404
-    # to avoid leaking existence.
+                                principal: Principal = Depends(require_viewer_or_guest)):
+    # Like the history endpoint, reachable by a guest holding a specific
+    # session_id; the ownership check restricts a guest to uid-less sessions.
     if not principal.is_admin:
         exists, owner = get_session_owner(session_id)
-        if not exists or owner != principal.uid:
+        if not exists or not _can_read_session(principal, owner):
             return JSONResponse(status_code=404, content={"error": "Session not found"})
     files = get_generated_files(session_id)
     return JSONResponse(content={"files": files})

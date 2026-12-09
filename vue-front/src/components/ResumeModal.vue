@@ -21,7 +21,9 @@
           <div v-if="manualError" class="error-text">{{ manualError }}</div>
           <div class="sessions-list">
             <div v-if="loading" class="loading-text">Loading sessions...</div>
-            <div v-else-if="sessions.length === 0" class="empty-text">No sessions found</div>
+            <div v-else-if="sessions.length === 0" class="empty-text">
+              {{ canBrowse ? 'No sessions found' : 'Sign in to browse history, or enter a session ID above.' }}
+            </div>
             <div
               v-for="s in visibleSessions"
               :key="s.session_id"
@@ -33,7 +35,7 @@
             </div>
           </div>
           <button
-            v-if="!loading && sessions.length > RECENT_LIMIT"
+            v-if="canBrowse && !loading && sessions.length > RECENT_LIMIT"
             class="btn-secondary view-more-btn"
             @click="viewMoreHistory"
           >View more history</button>
@@ -62,6 +64,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { fetchSessions, fetchSessionHistory } from '@/utils/api.js'
+import { configState } from '@/utils/config.js'
+import { isAuthenticated } from '@/utils/auth.js'
 
 const emit = defineEmits(['close', 'resume'])
 const router = useRouter()
@@ -76,9 +80,17 @@ const manualSessionId = ref('')
 const manualLoading = ref(false)
 const manualError = ref(null)
 
+// Guests cannot browse the session list (the list endpoint requires login),
+// but they may still resume a specific conversation by entering its ID below.
+// With auth disabled everyone is a guest and the legacy list stays available.
+const canBrowse = computed(
+  () => configState.enable_auth === false || isAuthenticated(),
+)
+
 const visibleSessions = computed(() => sessions.value.slice(0, RECENT_LIMIT))
 
 onMounted(async () => {
+  if (!canBrowse.value) return
   loading.value = true
   try {
     sessions.value = await fetchSessions()

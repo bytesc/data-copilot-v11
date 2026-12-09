@@ -9,7 +9,6 @@ from sqlalchemy.dialects.mysql import LONGTEXT, TINYINT
 
 from data_access.sys_db_conn import sys_engine
 from data_access.session_log import session_operation_log
-from utils.get_config import config_data
 from utils.request_context import get_current_uid
 from utils.db_schema import ensure_column, drop_column_if_exists
 
@@ -41,17 +40,14 @@ _session_lock = threading.RLock()
 def _persist_session_record():
     """Whether this request's queryable session records should be stored.
 
-    Guests (unauthenticated while authentication is enabled) are one-shot by
-    design: their conversations leave no queryable session/history record, so
-    the session endpoints require login uniformly and no uid-less row can be
-    read back by another anonymous caller (previously every guest session had
-    ``uid = NULL`` and was mutually visible). When authentication is disabled
-    there is no guest concept, so the legacy behaviour (persist every session)
-    is preserved.
+    Always true: guest (unauthenticated) conversations are persisted with
+    ``uid = NULL``, so an admin can review them and a guest can reopen a specific
+    conversation by its ``session_id``. Visibility is enforced on the read
+    side instead: the session *list* stays login-only, and a by-id read lets a
+    guest see only uid-less (guest) sessions (see ``main._can_read_session``).
+    A logged-in user still sees only their own rows.
     """
-    if not config_data.get("enable_auth", True):
-        return True
-    return get_current_uid() is not None
+    return True
 
 
 def create_observe_log_tables():
@@ -69,11 +65,11 @@ def _owner_matches(existing_uid, current_uid) -> bool:
     """Whether the caller may overwrite an existing session row.
 
     A session row belongs to the uid that created it; ``None`` == ``None`` matches
-    the auth-disabled mode where every session is a uid-less guest session and
-    there is no multi-user concept. Any other mismatch means the client supplied
-    someone else's ``session_id``, so the write must be refused (the read side is
-    already owner-checked; this closes the write side, which previously let any
-    logged-in user overwrite another user's conversation).
+    a uid-less guest row (guests are persisted with ``uid = NULL`` both when auth
+    is disabled and when a guest chats while auth is enabled). Any other mismatch
+    means the client supplied someone else's ``session_id``, so the write must be
+    refused (the read side is already owner-checked; this closes the write side,
+    which previously let any logged-in user overwrite another user's conversation).
     """
     return existing_uid == current_uid
 
@@ -81,8 +77,9 @@ def _owner_matches(existing_uid, current_uid) -> bool:
 def log_observe_session(session_id, question="", status="active"):
     if not session_id:
         return
-    # Guests are one-shot: leave no queryable session record (see
-    # _persist_session_record).
+    # Persistence policy (see _persist_session_record): guests are persisted too,
+    # with uid = NULL, so an admin can review them and a guest can reopen the
+    # conversation by its session_id.
     if not _persist_session_record():
         return
     try:
@@ -130,8 +127,8 @@ def log_observe_session(session_id, question="", status="active"):
 def save_session_context(session_id, conversation_history, trimmed_context):
     if not session_id:
         return
-    # Guests are one-shot: their history is never stored, so no uid-less session
-    # can be listed or reconstructed (see _persist_session_record).
+    # Persistence policy (see _persist_session_record): guests are persisted too
+    # (uid = NULL); by-id read access is restricted separately.
     if not _persist_session_record():
         return
     try:
