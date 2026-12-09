@@ -31,6 +31,8 @@ _DEFAULTS = {
     "service_token_file": "auth_service_token.txt",
     "login_max_failures": 8,
     "login_lockout_seconds": 300,
+    "register_max_requests": 20,
+    "register_window_seconds": 3600,
 }
 
 
@@ -127,7 +129,8 @@ def load_config(path=CONFIG_PATH):
         )
         jwt_final["algorithm"] = "RS256"
 
-    for key in ("login_max_failures", "login_lockout_seconds"):
+    for key in ("login_max_failures", "login_lockout_seconds",
+                "register_max_requests", "register_window_seconds"):
         value = merged.get(key)
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             print(

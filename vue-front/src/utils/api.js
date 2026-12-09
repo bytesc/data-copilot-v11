@@ -61,12 +61,12 @@ export async function restoreSession(sessionId) {
 }
 
 export async function fetchSessionHistory(sessionId) {
-  const res = await request(`${BASE_URL}/session/${sessionId}/history`)
+  const res = await request(`${BASE_URL}/session/${encodeURIComponent(sessionId)}/history`)
   return res.json()
 }
 
 export async function fetchGeneratedFiles(sessionId) {
-  const res = await request(`${BASE_URL}/session/${sessionId}/generated-files`)
+  const res = await request(`${BASE_URL}/session/${encodeURIComponent(sessionId)}/generated-files`)
   const data = await res.json()
   return data.files || []
 }

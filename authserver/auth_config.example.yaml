@@ -51,3 +51,8 @@ bootstrap_admin:
 # the window, further attempts are rejected until the window elapses.
 login_max_failures: 8
 login_lockout_seconds: 300
+
+# Registration throttling: at most this many /auth/register attempts per client
+# IP within the window; further attempts get HTTP 429. Set to 0 to disable.
+register_max_requests: 20
+register_window_seconds: 3600

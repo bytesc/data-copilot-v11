@@ -1,9 +1,12 @@
 # ============================================================================
 # config.docker.example.yaml - Docker deployment sample config (safe to commit).
 # ----------------------------------------------------------------------------
-# This is the config the Docker backend image is built with: Dockerfile.backend
-# copies this file over config/config.yaml INSIDE the image, so building/running
-# the containers NEVER reads or modifies your local config/config.yaml.
+# This file is a REFERENCE TEMPLATE only - no code reads it. To use it, copy it
+# over config/config.yaml (the real config the backend image is built with):
+# Dockerfile.backend packages the repository as-is (COPY . .), so it uses the
+# config/config.yaml present in the build context. Build-time rewrites happen on
+# the copy inside the image only, so your local config/config.yaml is never
+# modified.
 #
 # Database DSNs point at the host-published ports of the standalone DB containers
 # (querydb 3307 / sysdb 3308) and use `localhost`; at build time the Dockerfile
@@ -12,8 +15,8 @@
 # Likewise the auth block uses loopback 127.0.0.1:9000 (authserver), rewritten to
 # host.docker.internal:9000 at build time.
 #
-# To customize the Docker deployment, edit THIS file (not config/config.yaml)
-# and rebuild the backend image:
+# To customize the Docker deployment, copy this file to config/config.yaml, edit
+# it there, and rebuild the backend image:
 #   docker compose -f docker/docker-compose.backend.yml -p dc-backend up -d --build
 #
 # LLM API tokens are NOT stored here; they live as plain text files under

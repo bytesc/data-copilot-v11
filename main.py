@@ -38,9 +38,7 @@ from utils.sql_safety import quote_ident as _sql_quote_ident
 from utils.auth import (
     Principal,
     allow_guest,
-    authenticate,
     auth_enabled,
-    bearer_token,
     is_edit_path,
     is_login_gated_path,
     require_viewer,
@@ -331,7 +329,17 @@ async def unified_request_envelope(request: Request, call_next):
         _apply_meta(payload["meta"])
         data = payload["data"]
         if isinstance(data, dict):
-            set_current_session_id(data.get("session_id"))
+            _resume_session_id = data.get("session_id")
+            set_current_session_id(_resume_session_id)
+            # An admin who reopens another user's conversation keeps writing as
+            # that session's original owner: overriding the request uid makes the
+            # owner-checked session UPDATE succeed (its uid column is never
+            # rewritten) and attributes the operation/LLM/report/web-access logs
+            # to that owner instead of the admin.
+            if _principal is not None and _principal.is_admin and _resume_session_id:
+                _exists, _owner = await run_in_threadpool(get_session_owner, _resume_session_id)
+                if _exists and _owner != _principal.uid:
+                    set_current_uid(_owner)
         if isinstance(data, dict) and isinstance(data.get("conversation_history"), list):
             data["conversation_history"] = ingest_uploaded_images(data["conversation_history"])
         inner = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -569,7 +577,13 @@ async def get_config(request: Request):
     #               callers see false so the frontend hides edit navigation.
     #   - auth OFF: revert to the original behavior — edit is governed only by
     #               the ``enable_edit`` deployment toggle (everyone is a guest).
-    principal = authenticate(bearer_token(request.headers.get("authorization")))
+    # Resolve the principal WITH the revocation check so a disabled/demoted
+    # admin stops being reflected as is_admin (and stops seeing enable_edit)
+    # within the cached TTL, instead of keeping the edit navigation until the
+    # access token expires. This reuses the middleware-cached principal and
+    # upgrades it in place; it runs in a threadpool so a JWKS/token-state cache
+    # miss cannot block the event loop.
+    principal = await run_in_threadpool(resolve_principal, request, True)
     is_admin = bool(principal and principal.is_admin)
     if auth_enabled():
         effective_edit = _ENABLE_EDIT and is_admin

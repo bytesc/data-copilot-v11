@@ -44,6 +44,31 @@ sql_socket_timeout: 300
 
 static_path: "http://127.0.0.1:8008/"
 
+# Authentication (asymmetric tokens issued by the standalone authserver).
+# The backend holds only the PUBLIC key (fetched from jwks_url) and never the
+# auth database credentials.
+#   enable_auth: true  -> login available; edit endpoints require an admin login;
+#                         anonymous/guest users may still CHAT (unless allow_guest
+#                         is false below). The ``auth`` block below is REQUIRED
+#                         while enable_auth is true (startup aborts if any of
+#                         jwks_url/issuer/audience/service_token_file is missing).
+#   enable_auth: false -> NO login at all: behaves exactly like before this
+#                         feature. Everyone is a guest; edit is governed only by
+#                         enable_edit (the auth block below is then not required).
+enable_auth: true
+# allow_guest - true: unauthenticated visitors may CHAT/query as guests.
+#                false: force login - every chat/query/upload API requires a
+#                valid token (guests get 401 / are redirected to /login).
+# Ignored when enable_auth is false (everyone is a guest in that mode).
+allow_guest: true
+auth:
+  base_url: "http://127.0.0.1:9000"                 # authserver base (internal calls)
+  jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"
+  issuer: "data-copilot-auth"
+  audience: "data-copilot-api"
+  service_token_file: "auth_service_token.txt"      # shared with authserver (gitignored)
+  timeout: 5
+
 # Multiple LLM configs: selectable from the frontend; the first model in the list is the default.
 # Fields per model:
 #   name         - custom model display name (shown in the frontend dropdown)

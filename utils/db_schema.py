@@ -76,3 +76,39 @@ def drop_column_if_exists(engine, table_name, column_name):
             f"[WARNING] Failed to drop column '{column_name}' on table "
             f"'{table_name}': {e}"
         )
+
+
+def ensure_unique_index(engine, table_name, index_name, columns):
+    """Create a UNIQUE index when absent, so a plain INSERT can rely on it.
+
+    ``metadata.create_all`` never ALTERs an existing table, so adding a new
+    uniqueness guarantee (e.g. one session row per ``session_id``) needs an
+    explicit migration. ``columns`` is a single column name or a list; the index
+    name is passed explicitly so a fresh and an already-deployed database end up
+    with the *same* index name. Best-effort: creating the index fails when
+    existing rows already violate it (or the engine is too old for the key
+    length); that is reported as a warning and startup continues.
+    """
+    if engine is None:
+        return
+    if isinstance(columns, str):
+        columns = [columns]
+    try:
+        with engine.connect() as conn:
+            row = conn.exec_driver_sql(
+                f"SHOW INDEX FROM {_quote_ident(table_name)} "
+                f"WHERE Key_name = '{index_name}'"
+            ).fetchone()
+            if row is not None:
+                return
+            cols = ", ".join(_quote_ident(c) for c in columns)
+            conn.exec_driver_sql(
+                f"CREATE UNIQUE INDEX {_quote_ident(index_name)} "
+                f"ON {_quote_ident(table_name)} ({cols})"
+            )
+            conn.commit()
+    except Exception as e:
+        print(
+            f"[WARNING] Failed to ensure unique index '{index_name}' on table "
+            f"'{table_name}': {e}"
+        )

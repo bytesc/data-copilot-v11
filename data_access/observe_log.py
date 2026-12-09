@@ -1,16 +1,16 @@
 import json
-import threading
 from datetime import datetime
 from sqlalchemy import (
     Table, Column, Integer, String, DateTime, MetaData,
     insert, select, update, desc, or_
 )
 from sqlalchemy.dialects.mysql import LONGTEXT, TINYINT
+from sqlalchemy.exc import IntegrityError
 
 from data_access.sys_db_conn import sys_engine
 from data_access.session_log import session_operation_log
 from utils.request_context import get_current_uid
-from utils.db_schema import ensure_column, drop_column_if_exists
+from utils.db_schema import ensure_column, drop_column_if_exists, ensure_unique_index
 
 
 metadata = MetaData()
@@ -30,11 +30,13 @@ observe_session_log = Table(
 )
 
 
-# Serializes the check-then-create write of a session row so concurrent phase
-# logs (think/action/act/observe) cannot both INSERT and create a duplicate
-# session row. Logging is low volume, so a single process-wide lock is enough
-# and avoids per-session bookkeeping.
-_session_lock = threading.RLock()
+# The per-session row is written with an "INSERT, and on duplicate update the
+# owner's row" pattern backed by a UNIQUE index on ``session_id`` (installed by
+# ``create_observe_log_tables`` via ``ensure_unique_index``), so concurrent phase
+# writes (think/action/act/observe) cannot create duplicate session rows and no
+# process-wide lock is needed. A duplicate-key error is the "row already exists"
+# signal, resolved with an owner-checked UPDATE.
+_SESSION_ID_UNIQUE_INDEX = "uniq_observe_session_id"
 
 
 def _persist_session_record():
@@ -59,6 +61,11 @@ def create_observe_log_tables():
     ensure_column(sys_engine, "observe_session_log", "deleted", "TINYINT NOT NULL DEFAULT 0 COMMENT 'deleted flag' AFTER trimmed_context")
     # Drop the legacy character-length token estimate; real usage lives in llm_log.
     drop_column_if_exists(sys_engine, "observe_session_log", "total_tokens")
+    # One row per session_id; the sole concurrency guard for the phase writers
+    # below (replaces the old process-wide lock).
+    ensure_unique_index(
+        sys_engine, "observe_session_log", _SESSION_ID_UNIQUE_INDEX, "session_id"
+    )
 
 
 def _owner_matches(existing_uid, current_uid) -> bool:
@@ -82,44 +89,49 @@ def log_observe_session(session_id, question="", status="active"):
     # conversation by its session_id.
     if not _persist_session_record():
         return
+    uid = get_current_uid()
     try:
         with sys_engine.connect() as conn:
-            with _session_lock:
-                existing = conn.execute(
-                    select(
-                        observe_session_log.c.id,
-                        observe_session_log.c.uid,
-                    ).where(
-                        observe_session_log.c.session_id == session_id
+            try:
+                conn.execute(
+                    insert(observe_session_log).values(
+                        session_id=session_id,
+                        uid=uid,
+                        question=question,
+                        status=status,
+                        created_at=datetime.now(),
+                        updated_at=datetime.now(),
                     )
-                ).fetchone()
-                if existing is None:
-                    conn.execute(
-                        insert(observe_session_log).values(
-                            session_id=session_id,
-                            uid=get_current_uid(),
-                            question=question,
-                            status=status,
-                            created_at=datetime.now(),
-                            updated_at=datetime.now(),
-                        )
-                    )
-                elif not _owner_matches(existing.uid, get_current_uid()):
-                    print(
-                        f"[WARNING] Refusing to update session '{session_id}': "
-                        "it belongs to another user"
-                    )
-                    return
-                else:
-                    conn.execute(
-                        observe_session_log.update().where(
-                            observe_session_log.c.session_id == session_id
-                        ).values(
-                            status=status,
-                            updated_at=datetime.now(),
-                        )
-                    )
+                )
                 conn.commit()
+                return
+            except IntegrityError:
+                # The session row already exists (an earlier phase or a concurrent
+                # request inserted it); resolve ownership and update it instead.
+                conn.rollback()
+
+            existing = conn.execute(
+                select(observe_session_log.c.uid).where(
+                    observe_session_log.c.session_id == session_id
+                )
+            ).fetchone()
+            if existing is None:
+                return
+            if not _owner_matches(existing.uid, uid):
+                print(
+                    f"[WARNING] Refusing to update session '{session_id}': "
+                    "it belongs to another user"
+                )
+                return
+            conn.execute(
+                observe_session_log.update().where(
+                    observe_session_log.c.session_id == session_id
+                ).values(
+                    status=status,
+                    updated_at=datetime.now(),
+                )
+            )
+            conn.commit()
     except Exception as e:
         print(f"记录会话日志失败: {e}")
 
@@ -131,47 +143,50 @@ def save_session_context(session_id, conversation_history, trimmed_context):
     # (uid = NULL); by-id read access is restricted separately.
     if not _persist_session_record():
         return
+    uid = get_current_uid()
     try:
         history_json = json.dumps(conversation_history or [], ensure_ascii=False)
         context_json = json.dumps(trimmed_context or [], ensure_ascii=False)
         with sys_engine.connect() as conn:
-            with _session_lock:
-                existing = conn.execute(
-                    select(
-                        observe_session_log.c.id,
-                        observe_session_log.c.uid,
-                    ).where(
-                        observe_session_log.c.session_id == session_id
+            try:
+                conn.execute(
+                    insert(observe_session_log).values(
+                        session_id=session_id,
+                        uid=uid,
+                        conversation_history=history_json,
+                        trimmed_context=context_json,
+                        created_at=datetime.now(),
+                        updated_at=datetime.now(),
                     )
-                ).fetchone()
-                if existing is None:
-                    conn.execute(
-                        insert(observe_session_log).values(
-                            session_id=session_id,
-                            uid=get_current_uid(),
-                            conversation_history=history_json,
-                            trimmed_context=context_json,
-                            created_at=datetime.now(),
-                            updated_at=datetime.now(),
-                        )
-                    )
-                elif not _owner_matches(existing.uid, get_current_uid()):
-                    print(
-                        f"[WARNING] Refusing to overwrite session '{session_id}': "
-                        "it belongs to another user"
-                    )
-                    return
-                else:
-                    conn.execute(
-                        observe_session_log.update().where(
-                            observe_session_log.c.session_id == session_id
-                        ).values(
-                            conversation_history=history_json,
-                            trimmed_context=context_json,
-                            updated_at=datetime.now(),
-                        )
-                    )
+                )
                 conn.commit()
+                return
+            except IntegrityError:
+                conn.rollback()
+
+            existing = conn.execute(
+                select(observe_session_log.c.uid).where(
+                    observe_session_log.c.session_id == session_id
+                )
+            ).fetchone()
+            if existing is None:
+                return
+            if not _owner_matches(existing.uid, uid):
+                print(
+                    f"[WARNING] Refusing to overwrite session '{session_id}': "
+                    "it belongs to another user"
+                )
+                return
+            conn.execute(
+                observe_session_log.update().where(
+                    observe_session_log.c.session_id == session_id
+                ).values(
+                    conversation_history=history_json,
+                    trimmed_context=context_json,
+                    updated_at=datetime.now(),
+                )
+            )
+            conn.commit()
     except Exception as e:
         print(f"保存会话上下文失败: {e}")
 

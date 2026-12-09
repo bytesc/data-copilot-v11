@@ -128,6 +128,27 @@ def _bump_token_version(conn, uid):
     )
 
 
+def _is_sole_active_admin(conn, uid):
+    """True when ``uid`` is the only active administrator account.
+
+    Guards the destructive internal operations (delete / disable) against
+    removing the last account able to administer the deployment: deleting or
+    disabling the sole active admin would leave nobody able to manage users.
+    (A fresh ``bootstrap_admin`` is only created at startup when NO admin row
+    exists at all, so this cannot silently lock the deployment out mid-run.)
+    """
+    row = _get_user(conn, uid=uid)
+    if row is None or row.role != "admin" or (row.status or "active") != "active":
+        return False
+    active_admins = conn.execute(
+        select(func.count()).select_from(auth_user).where(
+            auth_user.c.role == "admin",
+            auth_user.c.status == "active",
+        )
+    ).scalar()
+    return int(active_admins or 0) <= 1
+
+
 def _token_response(conn, user_row):
     access, refresh = _issue_tokens(conn, user_row)
     return {
@@ -214,6 +235,56 @@ def _throttle_fail(username):
 def _throttle_reset(username):
     with _throttle_lock:
         _throttle.pop(username, None)
+
+
+# --------------------------------------------------------------------------
+# Registration throttle (in-memory; single-process service)
+# --------------------------------------------------------------------------
+
+_register_lock = threading.Lock()
+_register_hits = {}  # client_ip -> (count, window_start_ts)
+# Same hard cap as the login throttle so cycling client IPs cannot grow the map
+# without bound (a slow memory leak). Swept once the window elapses; when every
+# entry is still live, the oldest is evicted to make room.
+_REGISTER_MAX_ENTRIES = 10000
+
+
+def _register_sweep(now, window):
+    """Drop entries whose window has elapsed. Caller holds the lock."""
+    for ip in [k for k, (_, start) in _register_hits.items() if now - start > window]:
+        _register_hits.pop(ip, None)
+
+
+def _register_evict_oldest():
+    """Evict the oldest entry when the map is at capacity. Caller holds the lock."""
+    while len(_register_hits) >= _REGISTER_MAX_ENTRIES:
+        oldest = min(_register_hits, key=lambda ip: _register_hits[ip][1])
+        _register_hits.pop(oldest, None)
+
+
+def _register_throttle(client_ip):
+    """Reject registration once ``client_ip`` exceeds the window budget.
+
+    Counts every attempt (success or failure) against a fixed window keyed by the
+    TCP peer address (``request.client.host``), mirroring the login throttle's
+    robustness. ``register_max_requests`` <= 0 disables the cap (and accumulates
+    nothing).
+    """
+    limit = int(config.get("register_max_requests", 20))
+    if limit <= 0:
+        return
+    window = int(config.get("register_window_seconds", 3600))
+    now = datetime.now(timezone.utc).timestamp()
+    with _register_lock:
+        _register_sweep(now, window)
+        _register_evict_oldest()
+        count, start = _register_hits.get(client_ip, (0, now))
+        if count >= limit:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many registration attempts; try again later",
+            )
+        _register_hits[client_ip] = (count + 1, start)
 
 
 # --------------------------------------------------------------------------
@@ -372,7 +443,12 @@ def jwks():
 
 
 @app.post("/auth/register")
-def register(payload: RegisterInput):
+def register(payload: RegisterInput, request: Request):
+    # Count every attempt against a per-client-IP window before doing any work,
+    # so a client cannot mass-create accounts. Keyed by the TCP peer address
+    # (unspoofable at the socket level).
+    client_ip = request.client.host if request.client else "unknown"
+    _register_throttle(client_ip)
     username = (payload.username or "").strip()
     email = (payload.email or "").strip()
     if not username or not email:
@@ -646,6 +722,11 @@ def internal_update_user(uid: str, payload: UpdateUserInput, _cred=Depends(requi
                 updates["status"] = payload.status
             if not updates:
                 raise HTTPException(status_code=400, detail="No fields to update")
+            if updates.get("status") == "disabled" and _is_sole_active_admin(conn, uid):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cannot disable the last active administrator",
+                )
             updates["updated_at"] = _utcnow()
             conn.execute(update(auth_user).where(auth_user.c.uid == uid).values(**updates))
             # Status changes invalidate existing access tokens.
@@ -669,6 +750,11 @@ def internal_delete_user(uid: str, _cred=Depends(require_internal)):
         row = _get_user(conn, uid=uid)
         if row is None:
             raise HTTPException(status_code=404, detail="User not found")
+        if _is_sole_active_admin(conn, uid):
+            raise HTTPException(
+                status_code=403,
+                detail="Cannot delete the last active administrator",
+            )
         conn.execute(delete(refresh_token).where(refresh_token.c.uid == uid))
         conn.execute(delete(auth_user).where(auth_user.c.uid == uid))
         _audit(conn, _cred.get("actor"), "delete_user", uid)
@@ -708,6 +794,11 @@ def internal_set_status(uid: str, payload: StatusInput, _cred=Depends(require_in
         row = _get_user(conn, uid=uid)
         if row is None:
             raise HTTPException(status_code=404, detail="User not found")
+        if payload.status == "disabled" and _is_sole_active_admin(conn, uid):
+            raise HTTPException(
+                status_code=403,
+                detail="Cannot disable the last active administrator",
+            )
         conn.execute(
             update(auth_user)
             .where(auth_user.c.uid == uid)

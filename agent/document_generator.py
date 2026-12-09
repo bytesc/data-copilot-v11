@@ -1074,7 +1074,7 @@ Conversation History:
             if not chunk:
                 continue
             part_raw += chunk
-            yield f"data: {json.dumps({'phase': 'document_from_yaml', 'type': 'chunk', 'content': chunk, 'section_index': i}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'phase': 'document_from_yaml', 'type': 'chunk', 'content': chunk, 'section_index': actual_idx}, ensure_ascii=False)}\n\n"
 
         new_images = _extract_image_urls(part_raw)
         used_images.update(new_images)
