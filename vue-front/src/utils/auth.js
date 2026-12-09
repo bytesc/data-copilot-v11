@@ -132,6 +132,12 @@ export async function register(username, email, password) {
 
 let _refreshPromise = null
 
+// The session is cleared ONLY when the auth server definitively rejects the
+// refresh token (HTTP 401: invalid/expired/revoked, or account unavailable).
+// Any other failure — network error, front.py proxy 502, unexpected status —
+// is transient: the tokens are kept (the access token is likely still valid),
+// so a momentary authserver outage must not log every user out. Callers see
+// `false` either way and can retry on the next 401.
 export async function refreshSession() {
   if (!authState.refreshToken) return false
   if (_refreshPromise) return _refreshPromise
@@ -140,8 +146,15 @@ export async function refreshSession() {
       const data = await authPost('/refresh', { refresh_token: authState.refreshToken })
       setSession(data)
       return true
-    } catch (_) {
-      clearSession()
+    } catch (err) {
+      if (err?.status === 401) {
+        clearSession()
+      } else {
+        console.warn(
+          `[auth] refresh failed (status: ${err?.status ?? 'network'}); session kept:`,
+          err?.message || err,
+        )
+      }
       return false
     } finally {
       _refreshPromise = null

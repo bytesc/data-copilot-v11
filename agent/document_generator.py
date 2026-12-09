@@ -34,6 +34,7 @@ from utils.prompt_guard import UNTRUSTED_DATA_NOTICE
 from utils.blackboard import blackboard_section, blackboard_input_images_from_history
 from utils.context_trim import prepare_trimmed_context, stream_with_context_retry, cap_text
 from utils.perf_log import perf_api
+from utils.sse_guard import guarded_stream
 
 DOC_WORKSPACE = "doc_workspace"
 os.makedirs(DOC_WORKSPACE, exist_ok=True)
@@ -562,6 +563,10 @@ def _save_intermediate_markdown(markdown_text: str, base_name: str, session_id: 
 
 @perf_api("/api/generate-document/stream/")
 def _event_stream_generate_document(conversation_history: List[dict], session_id: str, request_json: str = ""):
+    yield from guarded_stream("outline", _generate_document_events, conversation_history, session_id, request_json)
+
+
+def _generate_document_events(conversation_history: List[dict], session_id: str, request_json: str = ""):
     context, blackboard_text = _doc_context(conversation_history, session_id, 0)
     images = blackboard_input_images_from_history(conversation_history)
 
@@ -832,8 +837,12 @@ Write the complete business summary document in markdown format. Start with `# T
 
 @router.post("/api/generate-document/stream/unified/")
 async def generate_document_unified_stream_api(request: Request, user_input: DocumentInput):
+    # Wrap at the endpoint level so this direct API path also emits a terminal
+    # fatal error event; the act path keeps its own wrapper (act.py).
     return StreamingResponse(
-        generate_document_from_context(
+        guarded_stream(
+            "act",
+            generate_document_from_context,
             user_input.conversation_history,
             user_input.session_id or "",
             request_json=user_input.model_dump_json(),
@@ -852,6 +861,10 @@ async def generate_document_unified_stream_api(request: Request, user_input: Doc
 
 @perf_api("/api/generate-document/generate-yaml-outline/")
 def _event_stream_generate_yaml_outline(conversation_history: List[dict], session_id: str, request_json: str = "", user_prompt: str = ""):
+    yield from guarded_stream("yaml_outline", _generate_yaml_outline_events, conversation_history, session_id, request_json, user_prompt)
+
+
+def _generate_yaml_outline_events(conversation_history: List[dict], session_id: str, request_json: str = "", user_prompt: str = ""):
     context, blackboard_text = _doc_context(conversation_history, session_id, 0)
     images = blackboard_input_images_from_history(conversation_history)
     _target_section = str(TARGET) if _ENABLE_TARGET else ""
@@ -953,6 +966,14 @@ async def yaml_to_prompt_api(request: Request):
 
 @perf_api("/api/generate-document/stream/from-yaml/")
 def _event_stream_generate_from_yaml(conversation_history: List[dict], yaml_outline: str, session_id: str, request_json: str = "", section_index: Optional[int] = None, confirmed_sections: Optional[List[dict]] = None, yaml_base: str = ""):
+    yield from guarded_stream(
+        "document_from_yaml", _generate_from_yaml_events,
+        conversation_history, yaml_outline, session_id, request_json,
+        section_index, confirmed_sections, yaml_base,
+    )
+
+
+def _generate_from_yaml_events(conversation_history: List[dict], yaml_outline: str, session_id: str, request_json: str = "", section_index: Optional[int] = None, confirmed_sections: Optional[List[dict]] = None, yaml_base: str = ""):
     context, blackboard_text = _doc_context(conversation_history, session_id, 0)
     images = blackboard_input_images_from_history(conversation_history)
     _target_section = str(TARGET) if _ENABLE_TARGET else ""
@@ -1150,6 +1171,13 @@ def _cleanup_workspace_files(base_name: str, session_id: str = ""):
 
 @perf_api("/api/generate-document/finalize/")
 def _event_stream_finalize(markdown_content: str, session_id: str, request_json: str = "", yaml_base: str = "", conversation_history: Optional[List[dict]] = None):
+    yield from guarded_stream(
+        "finalize", _finalize_events,
+        markdown_content, session_id, request_json, yaml_base, conversation_history,
+    )
+
+
+def _finalize_events(markdown_content: str, session_id: str, request_json: str = "", yaml_base: str = "", conversation_history: Optional[List[dict]] = None):
     full_document = re.sub(r'```[a-z]*\n.*?```\n?', '', markdown_content, flags=re.DOTALL)
 
     title_match = re.search(r'^#\s+(.+)$', full_document, re.MULTILINE)

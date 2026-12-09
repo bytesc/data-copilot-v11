@@ -66,6 +66,7 @@ from data_access.observe_log import (
     delete_session, restore_session, get_session_owner
 )
 from utils.perf_log import perf_api, perf_context
+from utils.sse_guard import guarded_stream
 from data_access.report_log import create_report_log_table, get_generated_files, get_generated_file_counts
 from data_access.llm_log import create_llm_log_table, get_total_tokens_last_hour, get_session_token_totals
 from data_access.web_access_log import (
@@ -617,11 +618,12 @@ def _history_owner(principal: Principal):
 @app.get("/api/sessions/")
 def get_sessions(request: Request, limit: int = 50, include_deleted: bool = False,
                  principal: Principal = Depends(require_user)):
-    # Effective visibility is per role, not per client request:
-    #   - admin: every session incl. soft-deleted, across all owners;
+    # Effective visibility is per role:
+    #   - admin: every session across all owners; soft-deleted sessions are
+    #            included only when the caller asks (``include_deleted``);
     #   - user : only their OWN sessions, and never soft-deleted ones.
     if principal.is_admin:
-        sessions = list_sessions(limit, include_deleted=True, owner_uid=None)
+        sessions = list_sessions(limit, include_deleted=include_deleted, owner_uid=None)
     else:
         sessions = list_sessions(limit, include_deleted=False, owner_uid=principal.uid)
     session_ids = [s.get("session_id") for s in sessions]
@@ -1143,8 +1145,7 @@ async def upload_txt(
 
 
 
-@perf_api("/api/generate-and-execute/stream/")
-def _event_stream_generate_and_execute(question: str, tables: Optional[List[str]], selected_fields: Optional[Dict[str, Any]] = None, selected_functions: Optional[List[str]] = None, session_id: str = "", request_url: str = "", request_json: str = ""):
+def _generate_and_execute_events(question: str, tables: Optional[List[str]], selected_fields: Optional[Dict[str, Any]] = None, selected_functions: Optional[List[str]] = None, session_id: str = "", request_url: str = "", request_json: str = ""):
     # Delegates to the single shared driver in agent.agent used by the act phase
     # too, so the two endpoints no longer keep parallel aggregation/logging code.
     for event in stream_generate_and_execute_events(
@@ -1156,6 +1157,22 @@ def _event_stream_generate_and_execute(question: str, tables: Optional[List[str]
         request_json=request_json,
     ):
         yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
+@perf_api("/api/generate-and-execute/stream/")
+def _event_stream_generate_and_execute(question: str, tables: Optional[List[str]], selected_fields: Optional[Dict[str, Any]] = None, selected_functions: Optional[List[str]] = None, session_id: str = "", request_url: str = "", request_json: str = ""):
+    # Wrap the stream so an unhandled exception becomes a terminal `error` event
+    # (fatal) instead of silently closing the SSE connection.
+    yield from guarded_stream(
+        "act",
+        _generate_and_execute_events,
+        question, tables,
+        selected_fields=selected_fields,
+        selected_functions=selected_functions,
+        session_id=session_id,
+        request_url=request_url,
+        request_json=request_json,
+    )
 
 
 
@@ -1178,8 +1195,7 @@ async def generate_and_execute_stream_api(request: Request, user_input: AgentInp
 
 
 
-@perf_api("/api/plain-chat/stream/")
-def _event_stream_plain_chat(question: str, tables=None, selected_fields=None, session_id: str = "", request_url: str = "", request_json: str = ""):
+def _plain_chat_events(question: str, tables=None, selected_fields=None, session_id: str = "", request_url: str = "", request_json: str = ""):
     full_content = ""
     prompt_length = 0
     for chunk in get_plain_chat_stream(question, tables, selected_fields):
@@ -1192,6 +1208,21 @@ def _event_stream_plain_chat(question: str, tables=None, selected_fields=None, s
         yield f"data: {json.dumps({'type': 'chunk', 'content': chunk}, ensure_ascii=False)}\n\n"
     yield f"data: {json.dumps({'type': 'done', 'content': ''}, ensure_ascii=False)}\n\n"
     record_session_operation(session_id, request_url, request_json, ans=full_content, result_type="success", prompt_length=prompt_length)
+
+
+@perf_api("/api/plain-chat/stream/")
+def _event_stream_plain_chat(question: str, tables=None, selected_fields=None, session_id: str = "", request_url: str = "", request_json: str = ""):
+    # Wrap the stream so an unhandled exception becomes a terminal `error` event
+    # (fatal) instead of silently closing the SSE connection.
+    yield from guarded_stream(
+        "plain_chat",
+        _plain_chat_events,
+        question, tables,
+        selected_fields=selected_fields,
+        session_id=session_id,
+        request_url=request_url,
+        request_json=request_json,
+    )
 
 
 @app.post("/api/plain-chat/stream/")

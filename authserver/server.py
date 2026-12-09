@@ -27,6 +27,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import delete, func, insert, or_, select, update
+from sqlalchemy.exc import IntegrityError
 
 import security
 from auth_config import config
@@ -155,6 +156,24 @@ def _service_token():
 
 _throttle_lock = threading.Lock()
 _throttle = {}  # username -> (fail_count, first_failure_ts)
+# Hard cap on tracked usernames so an attacker cycling random usernames cannot
+# grow the in-memory map without bound (a slow memory leak). Entries are swept
+# once their lockout window elapses; when every entry is still live the oldest
+# are evicted to make room.
+_THROTTLE_MAX_ENTRIES = 10000
+
+
+def _throttle_sweep(now, window):
+    """Drop entries whose lockout window has elapsed. Caller holds the lock."""
+    for name in [n for n, (_, first) in _throttle.items() if now - first > window]:
+        _throttle.pop(name, None)
+
+
+def _throttle_evict_oldest():
+    """Evict the oldest entry when the map is at capacity. Caller holds the lock."""
+    while len(_throttle) >= _THROTTLE_MAX_ENTRIES:
+        oldest = min(_throttle, key=lambda name: _throttle[name][1])
+        _throttle.pop(oldest, None)
 
 
 def _throttle_check(username):
@@ -179,8 +198,15 @@ def _throttle_check(username):
 
 
 def _throttle_fail(username):
+    max_failures = int(config.get("login_max_failures", 8))
+    if max_failures <= 0:
+        # Throttling is disabled: do not accumulate entries that are never read.
+        return
+    window = int(config.get("login_lockout_seconds", 300))
     now = datetime.now(timezone.utc).timestamp()
     with _throttle_lock:
+        _throttle_sweep(now, window)
+        _throttle_evict_oldest()
         count, first = _throttle.get(username, (0, now))
         _throttle[username] = (count + 1, first)
 
@@ -352,29 +378,34 @@ def register(payload: RegisterInput):
     if not username or not email:
         raise HTTPException(status_code=400, detail="username and email are required")
     _validate_password(payload.password)
-    with engine.connect() as conn:
-        if _get_user(conn, username=username) is not None:
-            raise HTTPException(status_code=409, detail="Username already taken")
-        if _get_user(conn, email=email) is not None:
-            raise HTTPException(status_code=409, detail="Email already registered")
-        uid = str(uuid.uuid4())
-        conn.execute(
-            insert(auth_user).values(
-                uid=uid,
-                username=username,
-                email=email,
-                password_hash=security.hash_password(payload.password),
-                role="user",
-                status="active",
-                token_version=1,
-                must_change_password=0,
-                created_at=_utcnow(),
-                updated_at=_utcnow(),
+    try:
+        with engine.connect() as conn:
+            if _get_user(conn, username=username) is not None:
+                raise HTTPException(status_code=409, detail="Username already taken")
+            if _get_user(conn, email=email) is not None:
+                raise HTTPException(status_code=409, detail="Email already registered")
+            uid = str(uuid.uuid4())
+            conn.execute(
+                insert(auth_user).values(
+                    uid=uid,
+                    username=username,
+                    email=email,
+                    password_hash=security.hash_password(payload.password),
+                    role="user",
+                    status="active",
+                    token_version=1,
+                    must_change_password=0,
+                    created_at=_utcnow(),
+                    updated_at=_utcnow(),
+                )
             )
-        )
-        conn.commit()
-        row = _get_user(conn, uid=uid)
-        return _token_response(conn, row)
+            conn.commit()
+            row = _get_user(conn, uid=uid)
+            return _token_response(conn, row)
+    except IntegrityError:
+        # Lost the check-then-insert race against a concurrent registration for
+        # the same username/email; report the same 409 the pre-checks give.
+        raise HTTPException(status_code=409, detail="Username or email already taken")
 
 
 @app.post("/auth/login")
@@ -554,71 +585,81 @@ def internal_create_user(payload: CreateUserInput, _cred=Depends(require_interna
     _validate_password(payload.password)
     if payload.role not in VALID_ROLES:
         raise HTTPException(status_code=400, detail="role must be 'user' or 'admin'")
-    with engine.connect() as conn:
-        if _get_user(conn, username=username) is not None:
-            raise HTTPException(status_code=409, detail="Username already taken")
-        if _get_user(conn, email=email) is not None:
-            raise HTTPException(status_code=409, detail="Email already registered")
-        uid = str(uuid.uuid4())
-        conn.execute(
-            insert(auth_user).values(
-                uid=uid,
-                username=username,
-                email=email,
-                password_hash=security.hash_password(payload.password),
-                role=payload.role,
-                status="active",
-                token_version=1,
-                must_change_password=1,
-                created_at=_utcnow(),
-                updated_at=_utcnow(),
+    try:
+        with engine.connect() as conn:
+            if _get_user(conn, username=username) is not None:
+                raise HTTPException(status_code=409, detail="Username already taken")
+            if _get_user(conn, email=email) is not None:
+                raise HTTPException(status_code=409, detail="Email already registered")
+            uid = str(uuid.uuid4())
+            conn.execute(
+                insert(auth_user).values(
+                    uid=uid,
+                    username=username,
+                    email=email,
+                    password_hash=security.hash_password(payload.password),
+                    role=payload.role,
+                    status="active",
+                    token_version=1,
+                    must_change_password=1,
+                    created_at=_utcnow(),
+                    updated_at=_utcnow(),
+                )
             )
-        )
-        _audit(conn, _cred.get("actor"), "create_user", uid, {"role": payload.role})
-        conn.commit()
-        row = _get_user(conn, uid=uid)
+            _audit(conn, _cred.get("actor"), "create_user", uid, {"role": payload.role})
+            conn.commit()
+            row = _get_user(conn, uid=uid)
+    except IntegrityError:
+        # Concurrent create for the same username/email; map the unique-constraint
+        # violation to 409 instead of letting it surface as a 500.
+        raise HTTPException(status_code=409, detail="Username or email already taken")
     return {"user": _public_user(row)}
 
 
 @app.patch("/auth/internal/users/{uid}")
 def internal_update_user(uid: str, payload: UpdateUserInput, _cred=Depends(require_internal)):
     updates = {}
-    with engine.connect() as conn:
-        row = _get_user(conn, uid=uid)
-        if row is None:
-            raise HTTPException(status_code=404, detail="User not found")
-        if payload.username is not None:
-            username = payload.username.strip()
-            if not username:
-                raise HTTPException(status_code=400, detail="username cannot be empty")
-            clash = _get_user(conn, username=username)
-            if clash is not None and clash.uid != uid:
-                raise HTTPException(status_code=409, detail="Username already taken")
-            updates["username"] = username
-        if payload.email is not None:
-            email = payload.email.strip()
-            if not email:
-                raise HTTPException(status_code=400, detail="email cannot be empty")
-            clash = _get_user(conn, email=email)
-            if clash is not None and clash.uid != uid:
-                raise HTTPException(status_code=409, detail="Email already registered")
-            updates["email"] = email
-        if payload.status is not None:
-            if payload.status not in VALID_STATUSES:
-                raise HTTPException(status_code=400, detail="status must be 'active' or 'disabled'")
-            updates["status"] = payload.status
-        if not updates:
-            raise HTTPException(status_code=400, detail="No fields to update")
-        updates["updated_at"] = _utcnow()
-        conn.execute(update(auth_user).where(auth_user.c.uid == uid).values(**updates))
-        # Status changes invalidate existing access tokens.
-        if "status" in updates:
-            _bump_token_version(conn, uid)
-        if updates.get("status") == "disabled":
-            _revoke_all_refresh(conn, uid)
-        _audit(conn, _cred.get("actor"), "update_user", uid, updates)
-        conn.commit()
-        row = _get_user(conn, uid=uid)
+    try:
+        with engine.connect() as conn:
+            row = _get_user(conn, uid=uid)
+            if row is None:
+                raise HTTPException(status_code=404, detail="User not found")
+            if payload.username is not None:
+                username = payload.username.strip()
+                if not username:
+                    raise HTTPException(status_code=400, detail="username cannot be empty")
+                clash = _get_user(conn, username=username)
+                if clash is not None and clash.uid != uid:
+                    raise HTTPException(status_code=409, detail="Username already taken")
+                updates["username"] = username
+            if payload.email is not None:
+                email = payload.email.strip()
+                if not email:
+                    raise HTTPException(status_code=400, detail="email cannot be empty")
+                clash = _get_user(conn, email=email)
+                if clash is not None and clash.uid != uid:
+                    raise HTTPException(status_code=409, detail="Email already registered")
+                updates["email"] = email
+            if payload.status is not None:
+                if payload.status not in VALID_STATUSES:
+                    raise HTTPException(status_code=400, detail="status must be 'active' or 'disabled'")
+                updates["status"] = payload.status
+            if not updates:
+                raise HTTPException(status_code=400, detail="No fields to update")
+            updates["updated_at"] = _utcnow()
+            conn.execute(update(auth_user).where(auth_user.c.uid == uid).values(**updates))
+            # Status changes invalidate existing access tokens.
+            if "status" in updates:
+                _bump_token_version(conn, uid)
+            if updates.get("status") == "disabled":
+                _revoke_all_refresh(conn, uid)
+            _audit(conn, _cred.get("actor"), "update_user", uid, updates)
+            conn.commit()
+            row = _get_user(conn, uid=uid)
+    except IntegrityError:
+        # Concurrent update took the same username/email; map the unique-constraint
+        # violation to 409 instead of letting it surface as a 500.
+        raise HTTPException(status_code=409, detail="Username or email already taken")
     return {"user": _public_user(row)}
 
 
