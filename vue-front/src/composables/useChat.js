@@ -489,7 +489,6 @@ function historyToText(history) {
         params: actionResult.params || undefined,
         tools: actionResult.tools || undefined,
         images: actionResult.images || actionResult.selected_images || undefined,
-        search_keyword: actionResult.keyword || undefined,
       },
     })
 
@@ -606,12 +605,12 @@ function historyToText(history) {
       addSubPhaseToMessage(msgId, currentSubPhase, currentSubContent)
     }
 
-    if (action === 'generate_document') {
-      return { completed: true }
-    }
-
     if (streamFailed || (!gotDone && !gotHandledError)) {
       return { streamFailed: true }
+    }
+
+    if (action === 'generate_document') {
+      return { completed: true }
     }
 
     return {}

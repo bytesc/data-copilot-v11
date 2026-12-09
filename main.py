@@ -43,7 +43,7 @@ from utils.auth import (
     bearer_token,
     is_edit_path,
     is_login_gated_path,
-    require_user,
+    require_viewer,
     resolve_principal,
 )
 from utils.request_context import set_current_uid
@@ -609,15 +609,18 @@ async def get_models():
 def _history_owner(principal: Principal):
     """Session ownership filter: None for admin (all); else the caller's uid.
 
-    Guests never reach these endpoints because ``require_user`` rejects them
-    (401), so history is invisible to anonymous visitors.
+    With authentication enabled, guests are rejected by ``require_viewer`` (401),
+    so history is invisible to anonymous visitors. When ``enable_auth`` is false
+    the synthetic guest principal has ``uid=None``, which also means "no owner
+    filter" (every uid-less session is visible), matching the legacy single-user
+    behaviour.
     """
     return None if principal.is_admin else principal.uid
 
 
 @app.get("/api/sessions/")
 def get_sessions(request: Request, limit: int = 50, include_deleted: bool = False,
-                 principal: Principal = Depends(require_user)):
+                 principal: Principal = Depends(require_viewer)):
     # Effective visibility is per role:
     #   - admin: every session across all owners; soft-deleted sessions are
     #            included only when the caller asks (``include_deleted``);
@@ -643,7 +646,7 @@ def get_sessions(request: Request, limit: int = 50, include_deleted: bool = Fals
 @app.get("/api/web-access-logs/")
 def get_web_access_logs(request: Request, limit: int = 100,
                         access_type: str = "", session_id: str = "",
-                        principal: Principal = Depends(require_user)):
+                        principal: Principal = Depends(require_viewer)):
     logs = list_web_access_logs(
         limit,
         access_type=access_type or None,
@@ -655,7 +658,7 @@ def get_web_access_logs(request: Request, limit: int = 100,
 
 @app.get("/api/web-access-log/{log_id}")
 def get_web_access_log_detail(log_id: int,
-                              principal: Principal = Depends(require_user)):
+                              principal: Principal = Depends(require_viewer)):
     log = get_web_access_log(log_id, owner_uid=_history_owner(principal))
     if log is None:
         raise HTTPException(status_code=404, detail="Web access log not found")
@@ -916,7 +919,7 @@ async def update_column_comment(table_name: str, column_name: str, entry: Commen
 
 @app.get("/api/session/{session_id}/history")
 def get_session_history(request: Request, session_id: str,
-                        principal: Principal = Depends(require_user)):
+                        principal: Principal = Depends(require_viewer)):
     result = reconstruct_conversation_history(
         session_id, owner_uid=_history_owner(principal)
     )
@@ -930,12 +933,12 @@ def get_session_history(request: Request, session_id: str,
 
 @app.get("/api/session/{session_id}/generated-files")
 def get_session_generated_files(request: Request, session_id: str,
-                                principal: Principal = Depends(require_user)):
-    # Session endpoints all require login now. Guests are one-shot and leave no
-    # queryable session record, so a guest session cannot be listed here either.
-    # Ownership is still enforced: an authenticated user may only read their own
-    # session, an admin may read any; a missing session, another user's session
-    # and a guest (uid-less) session all return 404 to avoid leaking existence.
+                                principal: Principal = Depends(require_viewer)):
+    # Login is required when auth is enabled (guests get 401). Under
+    # ``enable_auth: false`` the caller is a guest with uid=None and may read the
+    # uid-less legacy sessions. Ownership is enforced: a non-admin may only read
+    # their own session; a missing session or another user's session returns 404
+    # to avoid leaking existence.
     if not principal.is_admin:
         exists, owner = get_session_owner(session_id)
         if not exists or owner != principal.uid:
@@ -946,7 +949,7 @@ def get_session_generated_files(request: Request, session_id: str,
 
 @app.delete("/api/session/{session_id}")
 def remove_session(request: Request, session_id: str,
-                   principal: Principal = Depends(require_user)):
+                   principal: Principal = Depends(require_viewer)):
     if not delete_session(session_id, owner_uid=_history_owner(principal)):
         return JSONResponse(
             status_code=404,
@@ -957,7 +960,7 @@ def remove_session(request: Request, session_id: str,
 
 @app.post("/api/session/{session_id}/restore")
 def restore_deleted_session(request: Request, session_id: str,
-                            principal: Principal = Depends(require_user)):
+                            principal: Principal = Depends(require_viewer)):
     if not restore_session(session_id, owner_uid=_history_owner(principal)):
         return JSONResponse(
             status_code=404,

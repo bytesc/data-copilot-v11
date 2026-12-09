@@ -20,7 +20,9 @@ from config.get_config import config_data
 # 需要指向另一台机器/端口时才填写，例如 "http://10.0.0.5:8008"。
 BACKEND_URL = ""
 # 鉴权服务（authserver）地址；/auth/* 请求反代到这里而不是主后端。
-AUTH_URL = "http://127.0.0.1:9000"
+# 留空则按 config/config.yaml 的 auth.base_url 推导（与主后端保持同一地址），
+# 未配置 auth 段时回退到 authserver 的默认地址 http://127.0.0.1:9000。
+AUTH_URL = ""
 FRONT_HOST = "0.0.0.0"     # 反代监听地址
 FRONT_PORT = 8010          # 反代监听端口
 PROXY_TIMEOUT = 600.0      # 反代到后端的超时秒数（含 SSE 流；长任务可调大）
@@ -34,6 +36,9 @@ _host = "127.0.0.1" if _bind_host in ("0.0.0.0", "::", "") else _bind_host
 _port = config_data["server_port"]
 if not BACKEND_URL:
     BACKEND_URL = f"http://{_host}:{_port}"
+_auth_cfg = config_data.get("auth") if isinstance(config_data.get("auth"), dict) else {}
+if not AUTH_URL:
+    AUTH_URL = str(_auth_cfg.get("base_url") or "http://127.0.0.1:9000")
 DIST_DIR = Path(__file__).parent / "vue-front" / "dist"
 DIST_ROOT = DIST_DIR.resolve()
 

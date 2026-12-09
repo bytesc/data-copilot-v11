@@ -1095,6 +1095,25 @@ Conversation History:
             full_document += f"## {heading}\n\n{content}\n\n"
         full_document = re.sub(r'```[a-z]*\n.*?```\n?', '', full_document, flags=re.DOTALL)
         merged_file = _save_intermediate_markdown(full_document, base_name)
+        # Also publish the finished document to tmp_imgs and record THAT
+        # extension-less base name (like the other document flows): the History
+        # / RightPanel download links are rebuilt by
+        # report_log.get_generated_files as tmp_imgs/<file_name>.md|.docx|.pdf,
+        # and the editable workspace draft name above (which already carries a
+        # ".md" suffix and lives in doc_workspace) would 404 against them.
+        static_folder = "tmp_imgs"
+        os.makedirs(static_folder, exist_ok=True)
+        report_file_name = f"doc_{generate_random_string(8)}"
+        with open(os.path.join(static_folder, report_file_name + ".md"), "w", encoding="utf-8") as f:
+            f.write(full_document)
+        try:
+            _markdown_to_docx(full_document, os.path.join(static_folder, report_file_name + ".docx"))
+        except Exception:
+            pass
+        try:
+            _markdown_to_pdf(full_document, os.path.join(static_folder, report_file_name + ".pdf"))
+        except Exception:
+            pass
         _done_event = {
             'phase': 'document_from_yaml', 'type': 'done',
             'content': full_document,
@@ -1112,7 +1131,7 @@ Conversation History:
         )
         record_report_generation(
             session_id=session_id,
-            file_name=merged_file,
+            file_name=report_file_name,
             chat_history=json.dumps(conversation_history, ensure_ascii=False),
             outline=json.dumps({"title": title, "yaml_outline": yaml_outline}, ensure_ascii=False),
             full_text=full_document,

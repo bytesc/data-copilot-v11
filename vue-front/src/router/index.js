@@ -92,11 +92,17 @@ router.beforeEach(async (to) => {
   ) {
     return { path: '/login', query: { redirect: to.fullPath } }
   }
-  if (to.meta.requiresAuth && !isAuthenticated()) {
-    return { path: '/login', query: { redirect: to.fullPath } }
-  }
-  if (to.meta.requiresAdmin && !isAdmin()) {
-    return { path: '/' }
+  // Login/admin gates apply only when authentication is enabled. With
+  // enable_auth=false the backend reverts to the pre-auth (guest) behaviour, so
+  // the history/read pages stay reachable (the auth-only pages above were already
+  // redirected away); /data and /knowledge remain governed by enable_edit below.
+  if (configState.enable_auth !== false) {
+    if (to.meta.requiresAuth && !isAuthenticated()) {
+      return { path: '/login', query: { redirect: to.fullPath } }
+    }
+    if (to.meta.requiresAdmin && !isAdmin()) {
+      return { path: '/' }
+    }
   }
   if (
     !configState.enable_edit &&

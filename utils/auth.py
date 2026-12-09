@@ -61,7 +61,9 @@ if _ENABLE_AUTH and not _JWKS_URL:
 
 @dataclass(frozen=True)
 class Principal:
-    uid: str
+    # uid is None only for the synthetic guest principal used when enable_auth is
+    # false (legacy, pre-auth single-user mode): it owns the uid-less sessions.
+    uid: Optional[str]
     username: str
     role: str
     token_version: int = 1
@@ -265,6 +267,27 @@ def require_user(authorization: Optional[str] = Header(None)) -> Principal:
     if principal is None:
         raise HTTPException(status_code=401, detail="Authentication required")
     return principal
+
+
+def require_viewer(authorization: Optional[str] = Header(None)) -> Principal:
+    """Dependency for session/history/read endpoints.
+
+    With authentication enabled this is a strict login requirement (guests get
+    401), exactly like ``require_user``. When ``enable_auth`` is false the whole
+    deployment reverts to the pre-auth behaviour where everyone is a guest; a
+    synthetic guest principal (``uid=None``) is returned instead of rejecting
+    the request. Sessions are still persisted in that mode (see
+    ``data_access.observe_log._persist_session_record``), so without this fallback
+    the stored history would be written but unreachable. A ``uid=None`` guest has
+    no owner filter, i.e. it sees every (uid-less) session, matching the legacy
+    single-user mode.
+    """
+    principal = authenticate(bearer_token(authorization))
+    if principal is not None:
+        return principal
+    if not _ENABLE_AUTH:
+        return Principal(uid=None, username="", role="guest", token_version=1)
+    raise HTTPException(status_code=401, detail="Authentication required")
 
 
 def require_admin(authorization: Optional[str] = Header(None)) -> Principal:

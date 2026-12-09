@@ -14,36 +14,6 @@ def get_all_table_names(engine):
     return inspector.get_table_names()
 
 
-# def get_rows_from_all_tables(engine, tables, num=3):
-#     # 获取所有表名
-#     inspector = inspect(engine)
-#     if not tables:
-#         table_names = inspector.get_table_names()
-#     else:
-#         table_names = tables
-#
-#     # 准备一个字典来存储每个表的前5行数据
-#     first_five_rows = {}
-#
-#     # 遍历所有表名
-#     for table_name in table_names:
-#         try:
-#             # 构造查询语句，限制返回5行
-#             query = text(f"SELECT * FROM {table_name} LIMIT {num}")
-#
-#             # 使用 pandas 读取查询结果
-#             with engine.connect() as connection:
-#                 df = pd.read_sql(query, connection)
-#
-#             # 将结果存储到字典中
-#             first_five_rows[table_name] = df
-#
-#         except SQLAlchemyError as e:
-#             # 如果发生错误，打印错误信息并继续处理下一个表
-#             print(f"An error occurred while fetching data from table {table_name}: {e}")
-#             continue
-#
-#     return first_five_rows
 def _filter_real_tables(inspector, tables):
     """Intersect a caller-supplied table list with the real database tables.
 
@@ -272,22 +242,6 @@ def get_table_comments_dict(engine, tables=None):
             print(f"获取表 {table_name} 的注释时出错: {e}")
             table_comments[table_name] = ""
     return table_comments
-
-# def get_table_creation_statements_2(engine):
-#     creation_statements = {}
-#     with engine.connect() as connection:
-#         # 获取所有表名
-#         table_names = inspect(engine).get_table_names()
-#         for table_name in table_names:
-#             # 使用 SHOW CREATE TABLE 获取建表语句
-#             query = text(f"SHOW CREATE TABLE {table_name}")
-#             result = connection.execute(query).fetchone()
-#             if result:
-#                 # 结果中的第二列是建表语句
-#                 create_table_statement = result[1]
-#                 creation_statements[table_name] = create_table_statement
-#     return creation_statements
-
 
 def execute_select(engine, sql):
     """Execute a read-only query against the read-only engine.

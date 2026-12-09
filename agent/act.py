@@ -399,7 +399,6 @@ Example:
 {{"tables": {{"users": ["id", "name", "email"], "orders": []}}, "selected_guides": [1, 3, 7], "plan": "Query the users table to get customer IDs and emails, then join with orders table to find purchase records"}}
 ```
 """
-    prompt = build_prompt(0)
     yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_schema', 'type': 'msg', 'content': 'Analyzing required fields...'}, ensure_ascii=False)}\n\n"
 
     error_msg = ""
@@ -500,7 +499,6 @@ If no functions are needed, return {{"selected_functions": [], "plan": "No funct
 Example:
 {{"selected_functions": ["exe_sql", "get_save_image_path"], "plan": "Execute SQL query then save the resulting image path."}}
 """
-    prompt = build_prompt(0)
     yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_functions', 'type': 'status', 'content': 'Analyzing required functions...'}, ensure_ascii=False)}\n\n"
 
     error_msg = ""
@@ -603,7 +601,6 @@ Output ONLY a JSON object with the following structure:
 Example (ids must be copied from the `[id=N]` markers, never invented):
 {{"selected_ids": [1, 3, 7], "summary": "The user's question relates to company data analysis, entries 1, 3, 7 provide relevant domain knowledge."}}
 """
-    prompt = build_prompt(0)
 
     yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_base_knowledge', 'type': 'msg', 'content': 'Analyzing relevant knowledge...'}, ensure_ascii=False)}\n\n"
 
@@ -849,7 +846,12 @@ def _act_fetch_webpage(session_id: str, params: dict, request_json: str = ""):
     if top_error:
         fetch_success = False
         fetch_error = top_error
-    elif pages and len(failed_pages) == len(pages):
+    elif not pages:
+        # No page content came back (e.g. the batch body could not be parsed):
+        # nothing was fetched, so this must not be recorded as a success.
+        fetch_success = False
+        fetch_error = "No pages were fetched"
+    elif len(failed_pages) == len(pages):
         fetch_success = False
         fetch_error = f"All {len(pages)} page(s) failed: " + "; ".join(
             f"{p.get('url', '')}: {p.get('error')}" for p in failed_pages[:3]
@@ -974,7 +976,6 @@ Example:
 
 If no tools are needed, return {{"selected_tools": [], "plan": "No MCP tools needed."}}
 """
-    prompt = build_prompt(0)
     yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_mcp', 'type': 'msg', 'content': 'Analyzing required MCP tools...'}, ensure_ascii=False)}\n\n"
 
     # Parse-retry loop, matching the other explore_* actions: a single bad JSON

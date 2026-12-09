@@ -214,6 +214,8 @@ Base URL: `http://<host>:8008`
 
 ## 3. 会话与日志
 
+> 本节接口在启用鉴权时**需登录**（逐条见下）；`enable_auth=false` 时以 guest 身份放行、回退单用户行为（见 [11. 认证与用户](#11-认证与用户)）。
+
 ### GET `/api/sessions/?limit=50&include_deleted=false`
 
 列出最近会话。**需登录**：游客返回 `401`。可见范围按角色固定（客户端 `include_deleted` 参数不影响该规则）：普通用户只列出**自己的**会话且**不含已删除**；admin 列出**全部**会话（含已软删除，每个会话带 `deleted` 标记，1=已删除，0=未删除）。
@@ -273,7 +275,7 @@ Base URL: `http://<host>:8008`
 
 ### GET `/api/session/{session_id}/generated-files`
 
-列出会话生成的报告文件（来自 `data_access/report_log.py` 的 `get_generated_files`，每项为对象而非文件名字符串）。此接口供**聊天过程**使用（当前会话），因此游客可访问：**游客仅能读取无主会话（`uid IS NULL`）**的文件；登录用户仅能读取**自己的**会话；admin 可读全部；不满足返回 `404`。
+列出会话生成的报告文件（来自 `data_access/report_log.py` 的 `get_generated_files`，每项为对象而非文件名字符串）。**需登录**：游客 `401`；登录用户仅能读取**自己的**会话，admin 可读全部；不满足返回 `404`。（`enable_auth=false` 时为 guest，可读取无主会话（`uid IS NULL`）的文件。）
 
 **参数**: `session_id` (路径)
 
@@ -1081,5 +1083,8 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 > 编辑类接口的前缀清单（`utils/auth.py` 的 `_EDIT_PATH_PREFIXES`）由中间件统一强制 admin；
 > 与 `enable_edit` 配置总开关叠加（两者都为真才放行）。
 >
-> **`enable_auth=false`（guest 模式）**：不启用任何登录。`/auth/*` 与 `/api/profile/`、`/api/admin/*` 不可用；
-> 编辑类**不再**要求 admin，仅由 `enable_edit` 控制——即完全回到改造前的行为。
+> **`enable_auth=false`（guest 模式）**：不启用任何登录。会话列表/历史/Web 历史/生成文件接口
+> （`/api/sessions/`、`/api/session/*/history`、`/api/session/*`、`/api/web-access-logs/`）
+> 回退为改造前的单用户行为——请求以 guest（`uid=NULL`）身份放行、可读写全部无主会话（否则历史会被写入却无法读取）；
+> `/auth/*` 与 `/api/profile/`、`/api/admin/*` 不可用（401）；
+> 编辑类**不再**要求 admin，仅由 `enable_edit` 控制。

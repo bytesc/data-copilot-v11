@@ -391,9 +391,6 @@ def generate_and_execute_stream(context_text, tables=None, retries=2,
                                  ):
     yield {"type": "msg", "content": "Analyzing question...", "phase": "act", "sub_phase": "code"}
 
-    cot_prompt, rag_ans, function_import = get_cot_code_prompt(
-        context_text, tables, selected_fields, selected_functions, research_guide, blackboard)
-    prompt_length = len(cot_prompt)
     input_images = images
     if input_images is None and blackboard:
         input_images = blackboard_input_images(blackboard)
@@ -417,7 +414,6 @@ def generate_and_execute_stream(context_text, tables=None, retries=2,
         else:
             yield {"type": "msg", "content": "Generating code...", "phase": "act", "sub_phase": "code"}
 
-        full_prompt = cot_prompt + error_msg
         raw_content = ""
         for chunk, reasoning in stream_with_context_retry(lambda lvl: build_prompt(lvl) + error_msg, llm, images=input_images):
             if chunk:

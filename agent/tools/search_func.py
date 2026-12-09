@@ -5,20 +5,39 @@ from .get_function_info import FUNCTION_DICT, CUSTOM_FUNC_NAMES
 _CORE_CATEGORIES = {
     "Database": ["exe_sql"],
     "Data Loading": ["load_data"],
+    "Data Analysis": ["explain_data"],
     "Visualization": ["get_save_image_path"],
-    "Web Search": ["search_web", "fetch_webpage"],
+    "MCP": ["exe_mcp"],
 }
-
-_ALL_KNOWN = set()
-for names in _CORE_CATEGORIES.values():
-    _ALL_KNOWN.update(names)
 
 
 def _get_func_categories():
-    result = dict(_CORE_CATEGORIES)
-    custom = [n for n in CUSTOM_FUNC_NAMES if n not in _ALL_KNOWN]
+    """Group the live ``FUNCTION_DICT`` into categories for the explore catalog.
+
+    Categories are derived from ``FUNCTION_DICT`` instead of a frozen list so the
+    catalog can never drift from the real function set: a function that is
+    disabled (e.g. the web_search helpers, commented out of the catalogue) is
+    skipped rather than leaving an empty heading, custom functions (defined in
+    ``custom_tools_def``) are grouped under "Custom", and any remaining function
+    is listed under "Other" instead of being silently omitted.
+    """
+    categorized = set()
+    result = {}
+    for category, names in _CORE_CATEGORIES.items():
+        present = [n for n in names if n in FUNCTION_DICT]
+        if present:
+            result[category] = present
+        categorized.update(names)
+
+    custom = sorted(n for n in CUSTOM_FUNC_NAMES if n in FUNCTION_DICT)
     if custom:
         result["Custom"] = custom
+        categorized.update(custom)
+
+    others = sorted(n for n in FUNCTION_DICT if n not in categorized)
+    if others:
+        result["Other"] = others
+
     return result
 
 
