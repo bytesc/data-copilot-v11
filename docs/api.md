@@ -4,7 +4,7 @@ Base URL: `http://<host>:8008`
 
 > **统一请求信封（必填）**：JSON `POST/PUT/PATCH` 必须发送
 > `{"meta": {"model": "...", "reasoning_effort": "...", "style": "...", "use_images": true}, "data": {...}}`。
-> 下文请求体示例若无特别说明，展示的是 `data` 内容。信封为**必填**：中间件解包 `meta`（用于本次 LLM 调用）与 `data`（作为转发给接口的新请求体）；请求体缺少 `meta`(对象) 或 `data` 字段时会返回 `400`（`code` 为 `envelope_required`），不再兼容旧的普通 JSON 主体。
+> 下文请求体示例若无特别说明，展示的是 `data` 内容。信封为**必填**：中间件解包 `meta`（用于本次 LLM 调用）与 `data`（作为转发给接口的新请求体）；请求体缺少 `meta`(对象) 或 `data` 字段时会返回 `400`（`code` 为 `envelope_required`），不再兼容旧的普通 JSON 主体。唯一例外是 `POST /api/doc-workspace/save/{filename}`：该路由豁免信封解包，裸 `{"content": ...}` 与信封两种格式均接受。
 > 模型选项（`model`/`reasoning_effort`/`style`/`use_images`）只能经信封（JSON）或 Multipart 的 `meta` 表单字段传入，后者目前仅 `/upload-txt/` 会读取。
 > `reasoning_effort` / `style` 为空字符串表示 `Default`。`use_images` 控制是否随请求上传 blackboard 图片，仅对 `supports_images=true` 的模型生效；未携带时按模型能力取默认值。后端不保存选择，GET/DELETE 不使用信封。
 > **用户上传图片**不走 Multipart、也没有独立接口：前端把图片以 base64 放进 `data.conversation_history` 的 user 条目的 `uploaded` 字段（`[{"name": "a.png", "data": "data:image/png;base64,..."}]`）。后端信封中间件会解码保存为 `tmp_imgs/upload_<8位小写字母>.png`，把 `uploaded` 改写为文件名列表，并追加合并进 blackboard 的 `selected_images` 区域。详见 [4. Agent 核心流程](#4-agent-核心流程-sse-流式) 的「用户上传图片」小节。
@@ -214,11 +214,11 @@ Base URL: `http://<host>:8008`
 
 ## 3. 会话与日志
 
-> 本节接口在启用鉴权时**需登录**（逐条见下）；`enable_auth=false` 时以 guest 身份放行、回退单用户行为（见 [11. 认证与用户](#11-认证与用户)）。
+> 本节接口在启用鉴权时的可见范围**逐条见下**（列表类强制登录；单会话读取允许游客按 `session_id` 访问无主会话）；`enable_auth=false` 时以 guest 身份放行、回退单用户行为（见 [11. 认证与用户](#11-认证与用户)）。
 
 ### GET `/api/sessions/?limit=50&include_deleted=false`
 
-列出最近会话。**需登录**：游客返回 `401`。可见范围按角色固定（客户端 `include_deleted` 参数不影响该规则）：普通用户只列出**自己的**会话且**不含已删除**；admin 列出**全部**会话（含已软删除，每个会话带 `deleted` 标记，1=已删除，0=未删除）。
+列出最近会话。**需登录**：游客返回 `401`。可见范围按角色固定：普通用户只列出**自己的**会话且**不含已删除**（`include_deleted` 对普通用户无效，始终按“自己的、未删除”过滤）；admin 可列出**全部**会话，是否含已软删除由 `include_deleted` 决定——默认 `false` 时 admin 也**不含已删除**，传 `include_deleted=true` 才含软删除（每条会话带 `deleted` 标记，1=已删除，0=未删除）。
 
 **查询参数**: `limit` (int, 默认 50), `include_deleted` (bool, 默认 false)
 
@@ -229,7 +229,7 @@ Base URL: `http://<host>:8008`
 
 ### GET `/api/session/{session_id}/history`
 
-获取会话的完整对话历史。直接返回 `data_access/observe_log.py` 的 `reconstruct_conversation_history(session_id, owner_uid=...)` 结果。**需登录**且仅本人：游客 `401`；普通用户访问**他人**会话返回 `404`；admin 可访问任意会话。
+获取会话的完整对话历史。直接返回 `data_access/observe_log.py` 的 `reconstruct_conversation_history(session_id, owner_uid=...)` 结果。按 `session_id` 读取**不要求登录**（与列表类接口不同，见 `utils/auth.py` 的 `require_viewer_or_guest` 与 `main.py` 的 `_can_read_session`）：admin 可读任意会话；登录用户仅能读**自己的**会话（他人 `404`）；游客（`allow_guest=true` 默认，或 `enable_auth=false`）只能读 `uid=NULL` 的游客会话，其余 `404`。`allow_guest=false` 时游客 `401`（`code: login_required`）。
 
 **参数**: `session_id` (路径)
 
@@ -275,7 +275,7 @@ Base URL: `http://<host>:8008`
 
 ### GET `/api/session/{session_id}/generated-files`
 
-列出会话生成的报告文件（来自 `data_access/report_log.py` 的 `get_generated_files`，每项为对象而非文件名字符串）。**需登录**：游客 `401`；登录用户仅能读取**自己的**会话，admin 可读全部；不满足返回 `404`。（`enable_auth=false` 时为 guest，可读取无主会话（`uid IS NULL`）的文件。）
+列出会话生成的报告文件（来自 `data_access/report_log.py` 的 `get_generated_files`，每项为对象而非文件名字符串）。访问规则与 `GET /api/session/{session_id}/history` 一致：**不要求登录**；admin 可读全部；登录用户仅能读取**自己的**会话；游客（`allow_guest=true` 默认，或 `enable_auth=false`）只能读取 `uid=NULL` 会话的文件；不满足返回 `404`。`allow_guest=false` 时游客 `401`。
 
 **参数**: `session_id` (路径)
 
@@ -373,7 +373,7 @@ data: {"type":"error","content":"..."}
 data: {"type":"done","content":""}
 ```
 
-> **Think / Action / Observe 三个流的完整事件集**：除 `chunk` 外，还会发出 `msg`（阶段提示）、`reasoning_chunk`、终态 `done`（Think/Observe 附带 `plan_result`，Action 附带 `action_result`）、收尾的 `history` 事件（携带保存后的会话历史），以及失败时的 `error`（Think/Action/Observe/Act 任一阶段捕获到未处理异常时都会额外带 `fatal: true`）。各事件的字段与顺序详见 `docs/sse_event_flow.md`。
+> **Think / Action / Observe 三个流的完整事件集**：除 `chunk` 外，还会发出 `msg`（阶段提示）、`reasoning_chunk`、终态 `done`（Think/Observe 附带 `plan_result`，Action 附带 `action_result`）、收尾的 `history` 事件（携带保存后的会话历史），以及失败时的 `error`。`fatal: true` 出现于两种情形：① Think/Action/Observe/Act 任一阶段**顶层捕获到未处理异常**；② Think/Action/Observe **解析重试耗尽**。注意 Act 的 `explore_*` 解析重试耗尽错误**不带** `fatal`（它只终止该次子探索，act 随后仍会追加 `history`）。各事件的字段与顺序详见 `docs/sse_event_flow.md`。
 
 ### POST `/api/think/stream/`
 
@@ -431,7 +431,7 @@ data: {"type":"done","content":""}
 }
 ```
 
-**事件**: `status`、`msg`、`chunk` (phase: observe)、`reasoning_chunk`、`done`（含 `plan_result`）、`history`、`error`（流崩溃时附带 `fatal: true`）
+**事件**: `status`、`msg`、`chunk` (phase: observe)、`reasoning_chunk`、`done`（含 `plan_result`）、`history`、`error`（顶层未处理异常或解析重试耗尽时附带 `fatal: true`）
 
 ---
 
@@ -719,7 +719,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 #### POST `/api/doc-workspace/save/{filename}`
 
-保存/覆盖工作区文件。
+保存/覆盖工作区文件。**唯一豁免统一信封的 JSON POST 路由**（`main.py` 的 `_RAW_JSON_BODY_PREFIXES`）：接受裸 `{"content": ...}`，也接受信封形式 `{"meta": {...}, "data": {"content": ...}}`。
 
 **请求体**
 ```json
@@ -988,7 +988,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 | 状态码 | 含义 |
 |--------|------|
-| 400 | 请求参数错误（如 sys-knowledge PUT 未提供任何字段、上传非 CSV/空文件）；JSON `POST/PUT/PATCH` 缺少 `{meta, data}` 信封也返回 400（`code` 为 `envelope_required`，见文首说明） |
+| 400 | 请求参数错误（如 sys-knowledge PUT 未提供任何字段、上传非 CSV/空文件）；JSON `POST/PUT/PATCH` 缺少 `{meta, data}` 信封也返回 400（`code` 为 `envelope_required`，见文首说明；唯一豁免为 `/api/doc-workspace/save/*`） |
 | 401 | 需要登录（`code: unauthorized`）。编辑类接口在 `enable_auth=true` 时要求携带有效 Bearer token |
 | 403 | 无权限或功能被禁用：`enable_edit=false` 时数据/知识管理接口；或 `enable_auth=true` 时非 admin 访问编辑类接口（`code: forbidden`） |
 | 404 | 资源不存在 |
@@ -1071,7 +1071,8 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | 能力 | 匿名 | user | admin |
 |------|:----:|:----:|:-----:|
 | Chat / Agent 流 / 只读查数 | ✅ | ✅ | ✅ |
-| 会话列表 / 历史 / Web 历史（`/api/sessions/`、`/api/session/*/history`、`/api/web-access-logs/`） | ❌ | 仅自己 | 全部 |
+| 会话列表 / Web 历史（`/api/sessions/`、`/api/web-access-logs/`，按 `uid` 归属） | ❌ 401 | 仅自己 | 全部 |
+| 单会话历史 / Files（`/api/session/*/history`、`/api/session/*/generated-files`，按 `session_id` 读取，不要求登录） | 仅 `uid=NULL` 的游客会话（`allow_guest=false` 时 `401`） | 仅自己 | 全部 |
 | 本人资料 `/api/profile/` | ❌ | ✅ | ✅ |
 | 编辑类（db-overview、删表、导出、注释、上传、`/api/sys-knowledge/*`、`/api/admin/*`） | ❌ | ❌ | ✅ |
 

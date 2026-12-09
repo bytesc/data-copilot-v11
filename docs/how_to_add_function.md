@@ -124,13 +124,14 @@ FUNCTION_DICT = {
 _CORE_CATEGORIES = {
     "Database": ["exe_sql"],
     "Data Loading": ["load_data"],
+    "Data Analysis": ["explain_data"],
     "Visualization": ["get_save_image_path"],
-    "Web Search": ["search_web", "fetch_webpage"],
+    "MCP": ["exe_mcp"],
     # 新增分类：例如 "My Category": ["my_new_function"]
 }
 ```
 
-> 定义在 `custom_tools_def.py` 的函数无需在此登记：`_get_func_categories()` 会把 `CUSTOM_FUNC_NAMES`（由函数 `__module__` 推导）中未出现在核心分类里的函数自动归入 `Custom` 分类。该分类与 `/api/tools/custom-functions` 接口（只列出 `CUSTOM_FUNC_NAMES` 中的函数）一致。
+> 定义在 `custom_tools_def.py` 的函数无需在此登记：`_get_func_categories()` 会把 `CUSTOM_FUNC_NAMES`（由函数 `__module__` 推导）中未出现在核心分类里的函数自动归入 `Custom` 分类。分类列表中不在 `FUNCTION_DICT` 里的名字会被跳过、不留空标题（如 `exe_mcp` 仅在 `enable_mcp=true` 时才出现在目录中）。该分类与 `/api/tools/custom-functions` 接口（只列出 `CUSTOM_FUNC_NAMES` 中的函数）一致。
 
 ### 4. `agent/tools/get_function_info.py` — 设为重要函数（可选）
 

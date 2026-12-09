@@ -182,9 +182,11 @@ llm_models:
     reasoning_effort: ["none", "low", "high", "max"]
     style_temperature: {Formal: 0.2, Casual: 0.7, Technical: 0.1}
     extra_params: {"max_tokens": 393216}
+  # （精简示例仅展示第一个模型；实际 config.yaml 另配置了 deepseek-v4-flash、
+  #   glm-5.3-flash、glm-5.3-flashx 与经 token_proxy 的 deepseek-v4.1-flash-p）
 
 # 功能开关（设为 false 关闭对应能力）
-enable_mcp: true              # MCP 外部工具集成
+enable_mcp: false             # MCP 外部工具集成
 enable_base_knowledge: true   # 基础知识库检索
 enable_target_knowledge: false # 目标文档模板知识（target_knowledge.md）注入 Think/Observe/代码生成等提示词
 enable_web_search: true       # 联网搜索
@@ -199,11 +201,11 @@ auth:                         # 鉴权服务集成（enable_auth=true 时必填�
   issuer: "data-copilot-auth"
   audience: "data-copilot-api"
   service_token_file: "auth_service_token.txt"   # 与 authserver 共享（.gitignore）
-max_steps: 999                # 前端 Agent 循环步数上限（0 表示不限制；由前端按本值控制，后端仅返回该配置）
+max_steps: 99                 # 前端 Agent 循环步数上限（0 表示不限制；由前端按本值控制，后端仅返回该配置）
 enable_code_sandbox: true     # LLM 生成代码走沙箱子进程（推荐）；false=主进程直接 exec（旧行为，无隔离）
 enable_perf_log: true         # 写接口性能指标到 perf_log.csv
 enable_llm_log: true          # 记录每次 LLM 调用到系统库 llm_log 表（token 统计、首字符延迟、总耗时等）
-enable_llm_tph_limit: false   # 开启 LLM 每小时 token 总量控制（按 llm_log 近 60 分钟用量，超限接口返回 429）
+enable_llm_tph_limit: true    # 开启 LLM 每小时 token 总量控制（按 llm_log 近 60 分钟用量，超限接口返回 429）
 llm_tph_limit: 1000000        # 每小时允许的 token 数（enable_llm_tph_limit 为 true 时生效；0 表示不限制）
 enable_sandbox_log: true      # 写沙箱审计日志到 sandbox_audit.log（每次沙箱启动/每次拒绝）
 ```
@@ -215,7 +217,7 @@ enable_sandbox_log: true      # 写沙箱审计日志到 sandbox_audit.log（每
 
 ### 请求格式（统一信封）
 
-JSON `POST/PUT/PATCH` 请求**必须**使用 `{meta, data}` 信封（模型调用选项只能通过信封传入）：`meta` 放模型调用选项，`data` 放原接口参数，后端解包后把 `data` 转发给原接口。缺少 `meta`(对象) 或 `data` 字段的 JSON 请求会被拒绝（HTTP 400，`code` 为 `envelope_required`），不再兼容旧的普通 JSON 请求体：
+JSON `POST/PUT/PATCH` 请求**必须**使用 `{meta, data}` 信封（模型调用选项只能通过信封传入）：`meta` 放模型调用选项，`data` 放原接口参数，后端解包后把 `data` 转发给原接口。缺少 `meta`(对象) 或 `data` 字段的 JSON 请求会被拒绝（HTTP 400，`code` 为 `envelope_required`），不再兼容旧的普通 JSON 请求体（唯一例外：`POST /api/doc-workspace/save/{filename}` 豁免信封，裸 `{"content": ...}` 与信封均可）：
 
 ```json
 {

@@ -2,7 +2,7 @@
 
 > 文中 API 入参示例展示的是统一请求信封中的 `data` 内容。请求体**必须**使用信封
 > `{"meta": {"model": "...", "reasoning_effort": "...", "style": "...", "use_images": true}, "data": {...}}`。
-> 信封为**必填**：后端解包 `meta`（模型调用选项）与 `data`（接口入参）；缺少 `meta`（对象）或 `data` 字段的 JSON 请求返回 `400`（`code` 为 `envelope_required`），不再兼容直接发送的普通 JSON。模型调用选项（`model`/`reasoning_effort`/`style`/`use_images`）只能经信封（或 Multipart 的 `meta` 表单字段）传入。
+> 信封为**必填**：后端解包 `meta`（模型调用选项）与 `data`（接口入参）；缺少 `meta`（对象）或 `data` 字段的 JSON 请求返回 `400`（`code` 为 `envelope_required`），不再兼容直接发送的普通 JSON。模型调用选项（`model`/`reasoning_effort`/`style`/`use_images`）只能经信封（或 Multipart 的 `meta` 表单字段）传入。唯一例外是 `POST /api/doc-workspace/save/{filename}`（豁免信封，裸 `{"content": ...}` 与信封均可）。
 
 每个环节记录三项：**输入**（LLM 决策输出的 JSON / API 入参）、**输出**（写入 `conversation_history` 的条目）、**上下文**（`history_to_text` 转换后喂给 LLM 的文本）。
 
@@ -374,7 +374,7 @@ keyword 为可选提示词，传递给 LLM 作为关注重点的提示，不用�
  "download_url_md":"...","download_url_docx":"...","download_url_pdf":"..."}
 ```
 
-文档始终生成 `.md`；`.docx` 与 `.pdf` 在转换成功时生成。失败时两个字段的表现取决于读取位置：SSE `done` 事件把转换失败的 `download_url_docx` / `download_url_pdf` 置为空字符串（`agent/document_generator.py`，`download_url_md` 始终非空）；而写入 `conversation_history` 的 act 条目则由 `agent/act.py` 仅按 `file_name` 重新拼出全部三个 URL，只要 `file_name` 存在即非空——即使转换失败，对应的 `.docx` / `.pdf` URL 也可能是指向不存在文件的死链。
+文档始终生成 `.md`；`.docx` 与 `.pdf` 在转换成功时生成。失败时 `download_url_docx` / `download_url_pdf` 在 SSE `done` 事件与写入 `conversation_history` 的 act 条目中都为**空字符串**（`agent/document_generator.py` 的 `done` 事件始终携带这三个字段，转换失败即置空；`agent/act.py` 的 `_download_url` 优先取事件中的同名字段，取不到时才按 `file_name` 回退拼接）。因此写入历史的 act 条目与 `done` 事件一致，不会产生指向不存在文件的死链（`download_url_md` 始终非空）。
 
 **上下文**
 ```

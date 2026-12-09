@@ -93,7 +93,7 @@ enable_web_access_log: true    # 记录 web_search / fetch_webpage 调用到系�
 enable_edit: true             # 数据/知识编辑（设为 false 时前端隐藏 Data、Knowledge 页面，后端对应接口返回 403）
 enable_auth: true             # 鉴权总开关：true 时编辑类接口需 admin 登录；false 回退旧行为（仅受 enable_edit 控制）
 allow_guest: true             # false 时强制登录：所有 chat/查询/上传接口都需登录，游客被拒（401/跳 /login）；enable_auth=false 时忽略
-auth:                         # 鉴权服务集成（enable_auth=true 时四项均为必填）
+auth:                         # 鉴权服务集成（enable_auth=true 时 jwks_url/issuer/audience/service_token_file 四项必填；base_url 缺失不中止启动，但内部调用会 503，建议填）
   base_url: "http://127.0.0.1:9000"                       # authserver 地址（内部调用）
   jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"  # 公钥集（本地验签）
   issuer: "data-copilot-auth"
@@ -157,7 +157,7 @@ enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（�
   用 **uid** 关联（跨库无外键，可能在**不同主机**，故不做 JOIN）。
 - **`enable_auth=false`**：主后端不验签、`/api/profile` 与 `/api/admin/*` 不可用（401），编辑类仅受 `enable_edit` 控制——用于回退。
 - **`allow_guest`（默认 `true`）**：`false` 时**强制登录**——所有 chat/查询/上传接口都要求有效 token（游客 `401` `code: login_required`），仅 `/api/config`、`/api/models/` 保持公开供前端启动并跳转 `/login`；`enable_auth=false` 时该项无效（此时人人都是 guest）。
-- **校验**：`enable_auth=true` 时 `auth.base_url`/`jwks_url`/`issuer`/`audience`/`service_token_file` 缺失会**中止启动**（`config/get_config.py`）。
+- **校验**：`enable_auth=true` 时 `auth.jwks_url`/`issuer`/`audience`/`service_token_file` 缺失会**中止启动**（`config/get_config.py`）。`auth.base_url` **不在该必填校验内**（缺失不会中止启动），但主后端据此向 authserver 发起内部调用（`/api/admin/*` 用户管理聚合），缺失时相关接口运行期返回 `503`，故 `enable_auth=true` 时仍应配置。
 - **吊销**：停用/改密/改角色使 `token_version+1`；主后端对编辑类请求缓存 45s 校验 `token_version`/`status`，authserver 不可达时 fail-open（token 密钥仍已验签，风险由短 TTL 兜底）。
 - **authserver 自身配置**：独立文件 `authserver/auth_config.yaml`（含 `auth_mysql`、`jwt.*`、`bootstrap_admin`、`login_max_failures`），详见 [`authserver/README.md`](../authserver/README.md)。
 
@@ -260,7 +260,7 @@ JSON `POST/PUT/PATCH` 的 HTTP 请求体**必须**使用 `{meta, data}` 信封�
 - `meta` 只包含模型调用选择：`model`、`reasoning_effort`、`style`、`use_images`；为空字符串表示 `Default`。
 - `use_images` 控制是否随请求上传 blackboard 图片，仅对 `supports_images` 为 true 的模型生效；未携带时按模型能力取默认值（支持则为 true，不支持则为 false）。前端 Images 开关的状态会缓存在 localStorage 并随每次请求发送。
 - 后端中间件读取 `meta` 后只把 `data` 交给原 Pydantic 接口，因此下文各请求模型的示例均表示 `data` 内容。
-- 缺少 `{meta, data}` 信封的 JSON POST/PUT/PATCH 请求会被拒绝（HTTP 400，`code` 为 `envelope_required`）；旧的普通 JSON 请求体不再兼容，也没有 header 回退。
+- 缺少 `{meta, data}` 信封的 JSON POST/PUT/PATCH 请求会被拒绝（HTTP 400，`code` 为 `envelope_required`）；旧的普通 JSON 请求体不再兼容，也没有 header 回退。唯一例外是 `POST /api/doc-workspace/save/{filename}`：该路由豁免信封，裸 `{"content": ...}` 与信封两种格式均接受。
 - 后端不保存用户选择；浏览器用 localStorage 的 `data-copilot-llm-config` 缓存模型配置列表和当前选择，并在每次请求中发送。
 - 启动时从后端动态获取配置列表；若与浏览器缓存不一致，或选择的模型/Depth/Style 已无效，则回退默认值（第一个模型、第一个 Depth、`Default` Style）。
 - GET/DELETE 没有请求体，不使用信封。
@@ -445,8 +445,10 @@ JSON `POST/PUT/PATCH` 的 HTTP 请求体**必须**使用 `{meta, data}` 信封�
 
 > **`uid` 归属列**：启用鉴权（`enable_auth=true`）后，下列用户/会话日志表在 `session_id` 之后
 > 均带一列 `uid VARCHAR(36)`（并建索引），由请求级上下文（`utils/request_context.py`，中间件从
-> token 解析）自动写入当前登录用户；匿名/游客与旧数据为 `NULL`。它只**记录主人**，当前不改变
-> 会话可见性（匿名可聊，故会话仍按随机 `session_id` 全局访问）。
+> token 解析）自动写入当前登录用户；匿名/游客与旧数据为 `NULL`。它既**记录主人**，也参与
+> 会话/日志的可见性控制：会话列表、删除/恢复与 Web 历史**需登录**并按 `uid` 过滤（普通用户仅见
+> 自己的）；按 `session_id` 读取单会话/文件时，登录用户仅能读自己的，游客仅能读 `uid=NULL`
+> 的游客会话。详见 [`auth.md`](auth.md) §5 与 [`api.md`](api.md) §11。
 
 ### session_operation_log — 操作日志
 
@@ -556,7 +558,7 @@ created_at   DATETIME      -- 记录时间
 | `numpy` | 数值计算（pandas / matplotlib 依赖）|
 | `requests` | HTTP 请求 |
 | `greenlet` | SQLAlchemy 运行依赖 |
-| `PyJWT` | JWT（预留） |
+| `PyJWT` | JWT 本地验签（`utils/auth.py` 校验 `Authorization: Bearer` 的 access token） |
 | `python-multipart` | 文件上传 |
 | `pygwalker` | 交互式可视化 |
 | `markdown-pdf` | MD → PDF 转换 |
@@ -611,7 +613,7 @@ python front.py
 | 常量 | 默认 | 说明 |
 |------|------|------|
 | `BACKEND_URL` | `""` | 后端服务地址；留空则按 `config/config.yaml` 的 `server_host`/`server_port` 推导（`0.0.0.0`/`::`/空 host 按 `127.0.0.1` 处理，即默认配置下为 `http://127.0.0.1:8008`） |
-| `AUTH_URL` | `http://127.0.0.1:9000` | authserver 地址；`/auth/*` 反代到这里（启用鉴权时需可达） |
+| `AUTH_URL` | `""`（空） | authserver 地址；留空时按 `config/config.yaml` 的 `auth.base_url` 推导，未配置 `auth` 段才回退 `http://127.0.0.1:9000`；`/auth/*` 反代到这里（启用鉴权时需可达） |
 | `FRONT_HOST` | `"0.0.0.0"` | 监听地址 |
 | `FRONT_PORT` | `8010` | 监听端口 |
 | `PROXY_TIMEOUT` | `600.0` | 反代到后端的超时秒数（含 SSE 流） |
@@ -620,6 +622,6 @@ python front.py
 
 **功能**:
 - 从 `vue-front/dist/` 提供静态文件
-- 代理 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs` 到后端，`/auth/*` 到 authserver（`AUTH_URL`，默认 `http://127.0.0.1:9000`）
+- 代理 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs` 到后端，`/auth/*` 到 authserver（`AUTH_URL`，默认按 `config.yaml` 的 `auth.base_url` 推导，无 `auth` 段时回退 `http://127.0.0.1:9000`）
 - SSE 流式响应透传：凡是路径含 `/stream/` 的都按流式转发；文档生成中不以 `/stream/` 结尾的流式路由（`generate-yaml-outline`、`finalize`）在 `front.py` 显式列出
 - SPA fallback 到 `index.html`

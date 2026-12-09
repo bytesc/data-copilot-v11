@@ -32,7 +32,7 @@
   {phase:"think", type:"chunk",  content:"..."}  ×N
   {phase:"think", type:"msg",    content:"Parsing failed, regenerating analysis plan..."}
   {phase:"think", type:"chunk",  content:"..."}  ×N
-  {phase:"think", type:"error",  content:"Failed to generate plan after retries"}
+  {phase:"think", type:"error",  content:"Failed to generate plan after retries", fatal:true}
 ```
 
 ## action
@@ -65,7 +65,7 @@
   {phase:"action", type:"chunk",  content:"..."}  ×N
   {phase:"action", type:"msg",    content:"Parsing failed, re-deciding next action..."}
   {phase:"action", type:"chunk",  content:"..."}  ×N
-  {phase:"action", type:"error",  content:"Action failed: ..."}
+  {phase:"action", type:"error",  content:"Action failed: ...", fatal:true}
 ```
 
 ## act
@@ -202,16 +202,16 @@
   ... → {phase:"act", type:"msg", sub_phase:"explore_mcp", content:"Parsing failed, re-analyzing MCP tools..."}
   → 重新生成 → {type:"done", ...} → {type:"history", ...}
 
-重试耗尽（解析失败，与其它 explore_* 不同）：
+重试耗尽（解析失败，与其它 explore_* 一致）：
   ... → {phase:"act", type:"msg", sub_phase:"explore_mcp", content:"Parsing failed, re-analyzing MCP tools..."}
-  → {phase:"act", type:"done", sub_phase:"explore_mcp", content:"*(No tools selected)*",
-     result:{selected_tools:[], catalog:"...", explore_plan:""}}
-  → {type:"history", history:[...]}
+  → {phase:"act", type:"error", sub_phase:"explore_mcp", content:"Failed to parse MCP tool selection after retries; keeping previous selection"}
+  （不再发出 done；blackboard 的 MCP 区域保持上一次有效选择、不被空列表覆盖；act 条目带
+   error:"Failed to parse MCP tool selection after retries; keeping previous selection"，随后仍会发出 {type:"history", ...}）
 ```
 
 > 有失败的服务器时用 `"All MCP servers failed to connect: "` 拼接各服务器名（形如 `name(error)`）；没有任何服务器报告失败（即都连上但都没工具）时用 `"No MCP servers provided any tools"`。
 >
-> 与 explore_schema / explore_functions / explore_base_knowledge 不同：explore_mcp 解析重试耗尽时**不发 error 事件**，而是照常发出一个 `done`（`content:"*(No tools selected)*"`、`selected_tools:[]`），并用空选择**覆盖**黑板的 MCP 区域（`utils/blackboard.py::_action_region_payload` 的 explore_mcp 分支不检查 parse_failed），即不保留上一次的有效选择。
+> 与 explore_schema / explore_functions / explore_base_knowledge 一致：explore_mcp 解析重试耗尽（以及“无服务器配置”“所有服务器均无工具”等失败路径）时**发出 `error` 事件、不再发 `done`**，且**不覆盖**黑板的 MCP 区域——`utils/blackboard.py::_action_region_payload` 的 explore_mcp 分支在 `parse_failed` 为真时返回 `None`，保留上一次有效选择；`content:"*(No tools selected)*"` 只在解析有效但返回空 `selected_tools` 时作为 `done` 的 `content` 出现（上述失败路径均非解析成功，故不出现该 `done`，act 随后仍会补发 `history`）。
 
 ### exe_mcp
 
@@ -399,7 +399,7 @@
   ... → {phase:"observe", type:"msg", content:"Parsing failed, re-reviewing execution results..."} → 重新生成 → {type:"done", ...} → {type:"history", ...}
 
 重试耗尽失败：
-  ... → {phase:"observe", type:"error", sub_phase:"review", content:"Failed to review after retries"}
+  ... → {phase:"observe", type:"error", sub_phase:"review", content:"Failed to review after retries", fatal:true}
 ```
 
 ## 说明
@@ -412,5 +412,5 @@
 - 所有 `chunk` 事件仅用于流式临时显示，最终显示由 `history` 决定。
 - `explore_*`（含 `explore_functions`）与 YAML Outline 生成在解析失败时均为**最多尝试 2 次（首次 + 1 次重试）**。
 - generate_document_unified 的 done 事件会先发一个仅含 content 的 done，再发一个含完整文件元数据的 done。
-- 重试耗尽后是否 yield `history` 取决于阶段：think/action/observe 在重试耗尽时只 yield `error`，**不** yield `history`；而 **act** 无论子步骤是否重试耗尽（包括顶层捕获到未处理异常时发出带 `fatal:true` 的 error），都会继续追加并 yield 一条 `history`。act 的两个例外：action 在配置中被禁用时只发出 `error`（`content:"Action \`{action}\` is not available: ..."`）并直接结束，**不** yield `history`；未知 action 只发出 `error`（`content:"Unknown action: {action}"`），仅当传入的 `conversation_history` 非空时才把原历史原样作为 `history` 事件发出（不落库、无新条目）。
+- 重试耗尽后是否 yield `history` 取决于阶段：think/action/observe 在重试耗尽时只 yield `error`（该 `error` 带 `fatal:true`），**不** yield `history`；而 **act** 无论子步骤是否重试耗尽（包括顶层捕获到未处理异常时发出带 `fatal:true` 的 error），都会继续追加并 yield 一条 `history`。act 的两个例外：action 在配置中被禁用时只发出 `error`（`content:"Action \`{action}\` is not available: ..."`）并直接结束，**不** yield `history`；未知 action 只发出 `error`（`content:"Unknown action: {action}"`），仅当传入的 `conversation_history` 非空时才把原历史原样作为 `history` 事件发出（不落库、无新条目）。
 - think/action/observe 顶层捕获到未处理异常时同样发出带 `fatal:true` 的终止 error 事件（`content:"Internal error during \`think\`/\`action\`/\`observe\`: ..."`），其后**没有** `history` 事件（对比：act 的 fatal error 之后仍会追加一条 `history`）。
