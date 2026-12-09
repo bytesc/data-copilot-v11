@@ -1,3 +1,15 @@
+# ============================================================================
+# auth_config.example.yaml - TEMPLATE, safe to commit.
+# ----------------------------------------------------------------------------
+# Copy this file to authserver/auth_config.yaml and fill in the real values:
+#     cp authserver/auth_config.example.yaml authserver/auth_config.yaml     # macOS / Linux
+#     copy authserver\auth_config.example.yaml authserver\auth_config.yaml   # Windows
+#
+# The real authserver/auth_config.yaml is gitignored and MUST NOT be committed.
+# Never put the real database password (or any secret) in this template: replace
+# the "<...>" placeholders below.
+# ============================================================================
+
 # authserver configuration
 #
 # This file is the single source of truth for the permission service. It may
@@ -12,7 +24,7 @@ server:
 
 # Sensitive identity database. Keep this DSN here and ONLY here; the main
 # backend must not receive it (it reaches identity data over HTTP instead).
-auth_mysql: "mysql+pymysql://root:123456@localhost:3306/data_copilot_v11_land_auth"
+auth_mysql: "mysql+pymysql://<user>:<password>@<host>:3306/<auth_database>"
 
 jwt:
   algorithm: "RS256"

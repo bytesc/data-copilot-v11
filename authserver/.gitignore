@@ -4,5 +4,9 @@
 keys/*.pem
 auth_service_token.txt
 
+# Local service config with real credentials (auth DB DSN, etc.);
+# use auth_config.example.yaml as template.
+auth_config.yaml
+
 __pycache__/
 *.pyc

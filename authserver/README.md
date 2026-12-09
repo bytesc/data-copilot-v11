@@ -19,7 +19,8 @@ authserver/
 ├── auth_config.py       # 配置加载与校验
 ├── db.py                # auth 库引擎与表结构
 ├── security.py          # 密钥、口令哈希、JWT 签发/校验、JWKS
-├── auth_config.yaml     # 服务配置（含 auth 库 DSN）
+├── auth_config.example.yaml  # 配置模板（占位符；可提交）
+├── auth_config.yaml     # 本地真实配置（含 auth 库 DSN；已 .gitignore，勿提交）
 ├── requirements.txt
 ├── keys/                # RS256 密钥对（首次启动自动生成；.gitignore）
 ├── auth_service_token.txt  # 与主后端共享的内部凭证（.gitignore）
@@ -30,6 +31,8 @@ authserver/
 
 ```bash
 cd authserver
+cp auth_config.example.yaml auth_config.yaml   # Windows: copy auth_config.example.yaml auth_config.yaml
+# 编辑 auth_config.yaml，填入 auth_mysql 连接串等真实值
 pip install -r requirements.txt
 python server.py            # 监听 auth_config.yaml 的 server.host/port（默认 0.0.0.0:9000）
 ```
@@ -41,6 +44,8 @@ python server.py            # 监听 auth_config.yaml 的 server.host/port（默
 4. 若库中没有任何 admin，按 `bootstrap_admin` 种子创建一个（**首登强制改密**）。
 
 ## 配置 `auth_config.yaml`
+
+真实配置 `auth_config.yaml` 由模板 `auth_config.example.yaml` 复制而来（**已 .gitignore，不要提交**；Docker 场景以 `auth_config.docker.example.yaml` 为参考）。
 
 - `auth_mysql`：敏感身份库连接串。**只在本文件出现**，主后端不持有。
 - `jwt.algorithm`：默认 `RS256`；`access_ttl` 默认 900（15 分钟），`refresh_ttl` 默认 7 天。
@@ -70,6 +75,6 @@ python server.py            # 监听 auth_config.yaml 的 server.host/port（默
 
 ## 安全说明
 
-- `keys/*.pem` 与 `auth_service_token.txt` 已被 `.gitignore` 忽略，**不要提交**。
+- `keys/*.pem`、`auth_service_token.txt` 与 `auth_config.yaml` 已被 `.gitignore` 忽略，**不要提交**。
 - 生产环境应在 authserver 前终止 TLS；当前方案按内网 HTTP 部署。
 - 敏感字段（邮箱 / 口令哈希）**不进 JWT**；JWT 只承载 uid/username/role/token_version。
