@@ -537,10 +537,21 @@ def refresh(payload: RefreshInput):
         user = _get_user(conn, uid=row.uid)
         if user is None or (user.status or "active") != "active":
             raise HTTPException(status_code=401, detail="Account is unavailable")
-        # Rotate: revoke the used refresh token before issuing new tokens.
-        conn.execute(
-            update(refresh_token).where(refresh_token.c.jti == row.jti).values(revoked=1)
+        # Rotate: atomically claim the refresh token (single use). The
+        # conditional UPDATE only matches while ``revoked = 0`` and takes the
+        # row's exclusive lock, so two concurrent requests presenting the same
+        # token cannot both rotate it: the first commits revoked=1, the second
+        # blocks on the lock and then matches 0 rows (the value is already 1),
+        # so ``rowcount`` is 0 and it is rejected below. A plain SELECT-then-
+        # UPDATE (as before) let both pass the read check and each issue a new
+        # token pair, defeating rotation/revocation.
+        claimed = conn.execute(
+            update(refresh_token)
+            .where(refresh_token.c.jti == row.jti, refresh_token.c.revoked == 0)
+            .values(revoked=1)
         )
+        if claimed.rowcount != 1:
+            raise HTTPException(status_code=401, detail="Invalid refresh token")
         access = security.create_access_token(
             user.uid, user.username, user.role, user.token_version
         )
