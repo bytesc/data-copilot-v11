@@ -102,6 +102,29 @@ def _is_llm_endpoint(path):
     return any(path.startswith(prefix) for prefix in _LLM_ENDPOINT_PREFIXES)
 
 
+# Endpoints that persist the conversation/logs against a ``session_id``. A request
+# without one used to run normally but write nothing (the session/operation/llm
+# writers all early-return on an empty id), so reject it up front instead of
+# silently dropping the history. ``/api/generate-document/yaml-to-prompt/`` is
+# deliberately excluded: it only builds a prompt and never touches a session.
+_SESSION_REQUIRED_PREFIXES = (
+    "/api/think/stream/",
+    "/api/action/stream/",
+    "/api/act/stream/",
+    "/api/observe/stream/",
+    "/api/generate-and-execute/stream/",
+    "/api/plain-chat/stream/",
+    "/api/exe-sql/",
+    "/api/generate-document/stream/",
+    "/api/generate-document/generate-yaml-outline/",
+    "/api/generate-document/finalize/",
+)
+
+
+def _requires_session_id(path):
+    return any(path.startswith(prefix) for prefix in _SESSION_REQUIRED_PREFIXES)
+
+
 # JSON POST endpoints that define their OWN request body instead of the {meta,
 # data} envelope. The doc-workspace save handler accepts a plain
 # ``{"content": "..."}`` body (or the already-unwrapped ``{"data": {...}}`` form),
@@ -330,6 +353,19 @@ async def unified_request_envelope(request: Request, call_next):
         data = payload["data"]
         if isinstance(data, dict):
             _resume_session_id = data.get("session_id")
+            # These endpoints persist against session_id, so a missing/blank id
+            # would let the chat run but silently write nothing. Reject it here,
+            # matching the envelope_required 400, so the caller is not misled.
+            if _requires_session_id(request.url.path) and not (
+                isinstance(_resume_session_id, str) and _resume_session_id.strip()
+            ):
+                return JSONResponse(
+                    status_code=400,
+                    content={
+                        "error": "session_id is required for this endpoint",
+                        "code": "session_id_required",
+                    },
+                )
             set_current_session_id(_resume_session_id)
             # An admin who reopens another user's conversation keeps writing as
             # that session's original owner: overriding the request uid makes the
