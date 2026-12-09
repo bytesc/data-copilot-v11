@@ -191,6 +191,11 @@ def token_state_ok(principal: Principal) -> bool:
         tv, status = state
         ok = status == "active" and int(tv) == int(principal.token_version)
     with _state_lock:
+        # Drop entries whose TTL has elapsed before inserting the new one, so the
+        # cache cannot grow without bound over a long-running process (one entry
+        # per uid would otherwise accumulate forever).
+        for key in [name for name, entry in _state_cache.items() if entry[0] <= now]:
+            _state_cache.pop(key, None)
         _state_cache[principal.uid] = (now + _TOKEN_STATE_TTL, tv, status, ok)
     return ok
 

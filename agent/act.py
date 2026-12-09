@@ -1,6 +1,7 @@
 import json
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import List, Optional, Dict, Any
 
 from fastapi import APIRouter, Request
@@ -39,6 +40,11 @@ _ENABLE_MCP = config_data.get('enable_mcp', True)
 _ENABLE_BASE_KNOWLEDGE = config_data.get('enable_base_knowledge', True)
 _ENABLE_WEB_SEARCH = config_data.get('enable_web_search', True)
 _ENABLE_FETCH_URL = config_data.get('enable_fetch_url', True)
+
+# Max number of MCP servers queried concurrently by `explore_mcp`. Each worker
+# opens its own MCPClient connection; the cap keeps a large server list from
+# opening an unbounded number of connections at once.
+_MCP_EXPLORE_WORKERS = 8
 
 # User-interaction actions. These are `ask_question` / `ask_choice` (Group 2 in
 # `agent/action.py`) plus the single-action-only `summary_and_pause` /
@@ -909,22 +915,45 @@ def _act_explore_mcp(build_question, session_id: str, params: dict, request_json
 
     all_tools = []
     failed_servers = []
-    for srv in all_servers_config:
-        name = srv.get("name", "?")
-        yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_mcp', 'type': 'msg', 'content': f'Listing tools from MCP server: {name}...'}, ensure_ascii=False)}\n\n"
-        try:
-            with MCPClient(srv) as client:
-                tools = client.list_tools()
-                if tools:
-                    yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_mcp', 'type': 'msg', 'content': f'Found {len(tools)} tools from {name}'}, ensure_ascii=False)}\n\n"
-                else:
-                    yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_mcp', 'type': 'msg', 'content': f'No tools available from {name}'}, ensure_ascii=False)}\n\n"
-                for t in tools:
-                    t["_server"] = name
-                    all_tools.append(t)
-        except Exception as e:
-            yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_mcp', 'type': 'msg', 'content': f'Failed to connect to {name}: {e}'}, ensure_ascii=False)}\n\n"
-            failed_servers.append(f"{name}({e})")
+
+    def _list_server_tools(name, srv):
+        # Runs in a worker thread; each server gets its own MCPClient (own
+        # connection/child process), so they can be queried concurrently.
+        with MCPClient(srv) as client:
+            tools = client.list_tools()
+        for tool in tools:
+            tool["_server"] = name
+        return tools
+
+    configured = list(all_servers_config)
+    results_by_index = {}
+    # Query every server concurrently; cap the pool so a large server list does
+    # not spawn an unbounded number of connections at once.
+    with ThreadPoolExecutor(max_workers=max(1, min(len(configured), _MCP_EXPLORE_WORKERS))) as pool:
+        future_map = {}
+        for idx, srv in enumerate(configured):
+            name = srv.get("name", "?")
+            yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_mcp', 'type': 'msg', 'content': f'Listing tools from MCP server: {name}...'}, ensure_ascii=False)}\n\n"
+            future_map[pool.submit(_list_server_tools, name, srv)] = (idx, name)
+        for future in as_completed(future_map):
+            idx, name = future_map[future]
+            try:
+                tools = future.result()
+            except Exception as e:
+                yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_mcp', 'type': 'msg', 'content': f'Failed to connect to {name}: {e}'}, ensure_ascii=False)}\n\n"
+                failed_servers.append(f"{name}({e})")
+                results_by_index[idx] = []
+                continue
+            if tools:
+                yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_mcp', 'type': 'msg', 'content': f'Found {len(tools)} tools from {name}'}, ensure_ascii=False)}\n\n"
+            else:
+                yield f"data: {json.dumps({'phase': 'act', 'sub_phase': 'explore_mcp', 'type': 'msg', 'content': f'No tools available from {name}'}, ensure_ascii=False)}\n\n"
+            results_by_index[idx] = tools
+
+    # Preserve the configured server order in the catalog even though the
+    # requests completed concurrently.
+    for idx in sorted(results_by_index):
+        all_tools.extend(results_by_index[idx])
 
     if not all_tools:
         err = "All MCP servers failed to connect: " + ", ".join(failed_servers) if failed_servers else "No MCP servers provided any tools"
