@@ -140,7 +140,21 @@ def _forward_headers(request: Request) -> dict:
     for key, value in request.headers.items():
         if key.lower() in ("host", "content-length", "content-encoding", "transfer-encoding", "connection"):
             continue
+        # Rebuilt below from the trusted peer, so a client-supplied value can
+        # never masquerade as the real source address.
+        if key.lower() == "x-forwarded-for":
+            continue
         headers[key] = value
+    # Append the immediate peer address to X-Forwarded-For. front.py is the
+    # trusted edge proxy, so the entry IT appends (the right-most one) is the
+    # real client address; any earlier entries came from the client and are
+    # untrusted. The auth server keys its per-client registration throttle on
+    # that right-most entry (see authserver's `trust_proxy`), instead of the
+    # shared proxy address that would collapse every client into one quota.
+    client_host = request.client.host if request.client else ""
+    if client_host:
+        existing = request.headers.get("x-forwarded-for")
+        headers["X-Forwarded-For"] = f"{existing}, {client_host}" if existing else client_host
     return headers
 
 

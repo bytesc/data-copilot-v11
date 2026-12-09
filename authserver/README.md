@@ -51,6 +51,8 @@ python server.py            # 监听 auth_config.yaml 的 server.host/port（默
 - `jwt.algorithm`：默认 `RS256`；`access_ttl` 默认 900（15 分钟），`refresh_ttl` 默认 7 天。
 - `service_token_file`：与主后端共享的内部凭证文件，内容须**两端一致**。
 - `login_max_failures` / `login_lockout_seconds`：登录失败锁定。
+- `register_max_requests` / `register_window_seconds`：按**客户端 IP** 的注册限流。
+- `trust_proxy`：当 authserver **只**经可信反向代理（`front.py` 或 Docker nginx）访问时设为 `true`，注册限流改用代理在 `X-Forwarded-For` **追加的真实客户端地址**（右端项）；否则所有客户端共用代理 IP 的同一份额度。直连暴露时保持 `false`，避免伪造该头绕过限流。
 
 ## 端点
 

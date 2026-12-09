@@ -171,6 +171,28 @@ def _service_token():
     return None
 
 
+def _client_ip(request):
+    """Client address used to key the per-client registration throttle.
+
+    When ``trust_proxy`` is true (this service sits behind a trusted reverse
+    proxy such as front.py or nginx), the real client address is taken from the
+    RIGHT-most entry of ``X-Forwarded-For``: both front.py and the Docker nginx
+    APPEND the peer they saw to the header, so the right-most hop is the one the
+    trusted proxy wrote and any earlier entries are client-supplied and must not
+    be trusted. Without ``trust_proxy`` the header is ignored entirely and the TCP
+    peer is used, so a directly exposed service cannot be spoofed.
+
+    Falls back to ``"unknown"`` when neither is available.
+    """
+    if config.get("trust_proxy"):
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
+            if hops:
+                return hops[-1]
+    return request.client.host if request.client else "unknown"
+
+
 # --------------------------------------------------------------------------
 # Login throttle (in-memory; single-process service)
 # --------------------------------------------------------------------------
@@ -445,9 +467,11 @@ def jwks():
 @app.post("/auth/register")
 def register(payload: RegisterInput, request: Request):
     # Count every attempt against a per-client-IP window before doing any work,
-    # so a client cannot mass-create accounts. Keyed by the TCP peer address
-    # (unspoofable at the socket level).
-    client_ip = request.client.host if request.client else "unknown"
+    # so a client cannot mass-create accounts. The client address is resolved by
+    # ``_client_ip``: behind a trusted proxy it uses the proxy-provided real
+    # address (otherwise every client would share the proxy's quota), and when
+    # exposed directly it uses the unspoofable TCP peer.
+    client_ip = _client_ip(request)
     _register_throttle(client_ip)
     username = (payload.username or "").strip()
     email = (payload.email or "").strip()

@@ -88,6 +88,9 @@ flowchart LR
 - **吊销**：停用/改密/改角色使 `token_version+1`；主后端对**编辑类**请求缓存 45s 校验
   `token_version`/`status`。authserver 不可达时 fail-open（签名已验，风险由短 TTL 兜底）。
 - **登录限流**：连续失败 N 次（authserver 配置）锁定一段时间。
+- **注册限流**：按客户端 IP 限制单位时间内的注册次数。经 `front.py`/nginx 反代时，
+  authserver 将 `trust_proxy` 设为 `true`，取 `X-Forwarded-For` **最右端**（由可信代理追加、
+  不可伪造）作为客户端 IP；否则所有客户端会共用代理 IP 的同一份额度。
 
 ---
 

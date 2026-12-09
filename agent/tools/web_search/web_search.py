@@ -5,6 +5,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import httpx
 
+from utils.web_safety import URLNotAllowed, fetch_bytes
+
 try:
     import trafilatura
     _HAS_TRAFILATURA = True
@@ -133,6 +135,21 @@ _HEADERS = {
 
 DEFAULT_MAX_WORKERS = 5
 MAX_URLS = 10
+# Upper bound on the HTML body read for one page: extract_text() truncates to
+# ``max_length`` characters anyway, so an unbounded body is never useful — it is
+# only a way to exhaust memory (or a gzip bomb). The body is streamed and refused
+# once this many DECODED bytes have arrived.
+MAX_FETCH_BYTES = 10 * 1024 * 1024
+
+
+def _decode_html(body: bytes) -> str:
+    """Decode a fetched HTML body, tolerating a BOM and common non-UTF-8 encodings."""
+    for encoding in ("utf-8-sig", "gb18030", "latin-1"):
+        try:
+            return body.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return body.decode("utf-8", errors="replace")
 
 
 def _extract_text(html: str, url: str = "", max_length: int = 10000) -> str:
@@ -163,11 +180,17 @@ def _extract_text(html: str, url: str = "", max_length: int = 10000) -> str:
 
 
 def _fetch_one(client: "httpx.Client", url: str, max_length: int) -> dict:
-    """Fetch a single URL and extract its text. Never raises; returns an error field."""
+    """Fetch a single URL and extract its text. Never raises; returns an error field.
+
+    The request is SSRF-guarded (private/loopback/link-local hosts are refused and
+    every redirect hop is re-checked) and its body is size-capped, so an
+    attacker-supplied URL cannot be used to reach internal services or to exhaust
+    memory.
+    """
     try:
-        resp = client.get(url, headers=_HEADERS)
-        resp.raise_for_status()
-        html = resp.text
+        body = fetch_bytes(client, url, headers=_HEADERS, max_bytes=MAX_FETCH_BYTES)
+    except URLNotAllowed as e:
+        return {"url": url, "content": "", "error": f"URL not allowed: {e}"}
     except httpx.HTTPStatusError as e:
         return {"url": url, "content": "", "error": f"HTTP {e.response.status_code}: {e.response.reason_phrase}"}
     except httpx.HTTPError as e:
@@ -175,6 +198,7 @@ def _fetch_one(client: "httpx.Client", url: str, max_length: int) -> dict:
     except Exception as e:
         return {"url": url, "content": "", "error": str(e)}
 
+    html = _decode_html(body)
     text = _extract_text(html, url=url, max_length=max_length)
     if not text.strip():
         return {"url": url, "content": "", "error": "No extractable text content found"}
@@ -207,8 +231,9 @@ def fetch_webpages(urls, max_length: int = 10000, max_workers: int = DEFAULT_MAX
     results = [None] * len(urls)
     try:
         # httpx.Client is thread-safe and shared across the pool (one connection pool).
-        # http2 stays off to avoid an extra `h2` dependency.
-        with httpx.Client(follow_redirects=True, timeout=20.0, http2=False) as client:
+        # http2 stays off to avoid an extra `h2` dependency. Redirects are followed
+        # manually inside fetch_bytes so every hop is SSRF-re-validated.
+        with httpx.Client(follow_redirects=False, timeout=20.0, http2=False) as client:
             with ThreadPoolExecutor(max_workers=min(max_workers, len(urls))) as pool:
                 futures = {pool.submit(_fetch_one, client, u, max_length): i
                            for i, u in enumerate(urls)}

@@ -35,6 +35,7 @@ from utils.blackboard import blackboard_section, blackboard_input_images_from_hi
 from utils.context_trim import prepare_trimmed_context, stream_with_context_retry, cap_text
 from utils.perf_log import perf_api
 from utils.sse_guard import guarded_stream
+from utils.web_safety import fetch_bytes
 
 DOC_WORKSPACE = "doc_workspace"
 os.makedirs(DOC_WORKSPACE, exist_ok=True)
@@ -275,6 +276,11 @@ def _extract_image_urls(text: str) -> Set[str]:
     return set(re.findall(r'!\[[^\]]*\]\(([^)]+)\)', text))
 
 
+# Upper bound on bytes fetched for a single remote image embedded in a document
+# (matches the image-input cap; anything larger cannot render usefully anyway).
+MAX_IMAGE_DOWNLOAD_BYTES = 20 * 1024 * 1024
+
+
 def _download_image_bytes(url: str) -> bytes:
     static_folder = "tmp_imgs"
     local_match = re.search(rf'{re.escape(static_folder)}/([^\s/]+\.(?:png|jpg|jpeg|gif|bmp|webp))', url, re.IGNORECASE)
@@ -283,13 +289,15 @@ def _download_image_bytes(url: str) -> bytes:
         if os.path.isfile(local_path):
             with open(local_path, "rb") as f:
                 return f.read()
+    # Remote image: SSRF-guarded (private/loopback/link-local hosts refused and
+    # every redirect hop re-checked) and size-capped, so an attacker-supplied URL
+    # echoed into the generated markdown cannot reach internal services or
+    # exhaust memory by returning an unbounded body.
     try:
-        resp = httpx.get(url, timeout=15, follow_redirects=True)
-        if resp.status_code == 200:
-            return resp.content
+        with httpx.Client(timeout=15.0, follow_redirects=False, http2=False) as client:
+            return fetch_bytes(client, url, max_bytes=MAX_IMAGE_DOWNLOAD_BYTES)
     except Exception:
-        pass
-    return b""
+        return b""
 
 
 def _markdown_to_docx(markdown_text: str, output_path: str):

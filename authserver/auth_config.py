@@ -33,6 +33,10 @@ _DEFAULTS = {
     "login_lockout_seconds": 300,
     "register_max_requests": 20,
     "register_window_seconds": 3600,
+    # Trust a reverse proxy's X-Forwarded-For when keying the per-client
+    # registration throttle. Default OFF (secure): a directly exposed authserver
+    # would otherwise let a client spoof the header to evade the throttle.
+    "trust_proxy": False,
 }
 
 
@@ -139,6 +143,14 @@ def load_config(path=CONFIG_PATH):
                 flush=True,
             )
             merged[key] = _DEFAULTS[key]
+
+    if not isinstance(merged.get("trust_proxy"), bool):
+        print(
+            f"[WARNING] Invalid 'trust_proxy' {merged.get('trust_proxy')!r}; "
+            "using default False",
+            flush=True,
+        )
+        merged["trust_proxy"] = False
 
     # Resolve file paths relative to the authserver directory.
     merged["service_token_path"] = _resolve(merged["service_token_file"])

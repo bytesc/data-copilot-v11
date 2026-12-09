@@ -56,3 +56,12 @@ login_lockout_seconds: 300
 # IP within the window; further attempts get HTTP 429. Set to 0 to disable.
 register_max_requests: 20
 register_window_seconds: 3600
+
+# trust_proxy - set true when this auth server is reached ONLY through a trusted
+# reverse proxy (front.py, or the Docker nginx) that APPENDS the real client
+# address to X-Forwarded-For. The per-client registration throttle then keys on
+# that address instead of the proxy's own IP. Without it, every client behind the
+# proxy shares one registration quota (the proxy address), which lets a single
+# client exhaust the quota for everyone. Leave false when the auth server is
+# exposed directly, so a client cannot spoof X-Forwarded-For to evade throttling.
+trust_proxy: true
