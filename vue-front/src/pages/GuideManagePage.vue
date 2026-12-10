@@ -99,6 +99,8 @@ import { ref, computed, onMounted, watch } from 'vue'
 const guideTabs = [
   { key: 'code', label: 'Code Guide' },
   { key: 'think', label: 'Think Guide' },
+  { key: 'action', label: 'Action Guide' },
+  { key: 'observe', label: 'Observe Guide' },
   { key: 'doc', label: 'Doc Guide' },
 ]
 

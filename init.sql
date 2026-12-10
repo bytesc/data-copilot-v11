@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS `db_query_guide` (
 
 CREATE TABLE IF NOT EXISTS `guide` (
   `id` INT NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `type` TEXT NOT NULL COMMENT '指南类型: code/think/doc',
+  `type` TEXT NOT NULL COMMENT '指南类型: code/think/doc/action/observe',
   `key` TEXT NOT NULL COMMENT '指南键',
   `value` LONGTEXT COMMENT '指南值',
   PRIMARY KEY (`id`)

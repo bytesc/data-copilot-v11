@@ -178,7 +178,7 @@ def delete_db_query_guide(item_id: int):
 
 # ---- guide CRUD (unified: code / think / doc, discriminated by `type`) ----
 
-_GUIDE_TYPES = ("code", "think", "doc")
+_GUIDE_TYPES = ("code", "think", "doc", "action", "observe")
 
 
 def _require_valid_guide_type(guide_type):

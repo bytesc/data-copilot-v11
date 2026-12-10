@@ -543,7 +543,7 @@ created_at   DATETIME      -- 记录时间
 
 ### 系统库知识表
 
-系统库另含 3 张键值对知识表：`base_knowledge`、`db_query_guide`、`guide`。其中 `base_knowledge` / `db_query_guide` 结构为 `id` INT 主键、`key` TEXT、`value` LONGTEXT；`guide` 为统一指南表（承载 code/think/doc 三类指南），结构为 `id` INT 主键、`type` TEXT、`key` TEXT、`value` LONGTEXT（`init.sql` 与 `docker/docker-init.sysdb.sql` 均已包含这 3 张表）。
+系统库另含 3 张键值对知识表：`base_knowledge`、`db_query_guide`、`guide`。其中 `base_knowledge` / `db_query_guide` 结构为 `id` INT 主键、`key` TEXT、`value` LONGTEXT；`guide` 为统一指南表（承载 code/think/doc/action/observe 各类指南），结构为 `id` INT 主键、`type` TEXT、`key` TEXT、`value` LONGTEXT（`init.sql` 与 `docker/docker-init.sysdb.sql` 均已包含这 3 张表）。
 
 ---
 

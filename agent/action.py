@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from agent.tools.base_knowledge.get_base_knowledge import BRIEF_INFO
+from agent.tools.base_knowledge.get_base_knowledge import BRIEF_INFO, ACTION_GUIDE
 from agent.tools.tools_def import llm
 from data_access.observe_log import log_observe_session
 from data_access.session_log import record_session_operation
@@ -203,6 +203,8 @@ def _build_action_prompt(
     return f"""{UNTRUSTED_DATA_NOTICE}
 
 You are an action decision maker. Given the current context, decide the next action(s) to execute.
+
+{ACTION_GUIDE}
 
 ## Context:
 {context if context else '(no context)'}

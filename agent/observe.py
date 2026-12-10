@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from agent.action import ACTIONS_BRIEF
-from agent.tools.base_knowledge.get_base_knowledge import TARGET
+from agent.tools.base_knowledge.get_base_knowledge import TARGET, OBSERVE_GUIDE
 from agent.tools.tools_def import llm
 from data_access.session_log import record_session_operation
 from utils.front_utils import history_to_text
@@ -54,6 +54,8 @@ def _build_observe_prompt(context: str, blackboard_text: str) -> str:
 You are an objective Observer. Your job is to review the execution results of the last step and update the remaining todo list accordingly (remove completed tasks, keep pending ones). You do not rewrite task steps.
 
 {target_section}
+
+{OBSERVE_GUIDE}
 
 Context (includes execution results and errors):
 {context if context else '(no context)'}

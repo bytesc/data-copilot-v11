@@ -132,6 +132,8 @@ _DOC_MD = _read_doc("doc_guide.md")
 _TARGET_MD = _read_doc("target_knowledge.md")
 _DB_QUERY_GUIDE_MD = _read_doc("db_query_guide.md")
 _THINK_KNOWLEDGE_MD = _read_doc("think_guide.md")
+_ACTION_GUIDE_MD = _read_doc("action_guide.md")
+_OBSERVE_GUIDE_MD = _read_doc("observe_guide.md")
 _MCP_BRIEF_MD = _read_doc("mcp_brief.md")
 _BASE_KNOWLEDGE_BRIEF_MD = _read_doc("base_knowledge_brief.md")
 _CUSTOM_FUNC_BRIEF_MD = _read_doc("custom_func_brief.md")
@@ -198,6 +200,14 @@ TARGET = _DynamicStr(lambda: ("\nTarget:\n" + _TARGET_MD) if _TARGET_MD else "")
 
 THINK_KNOWLEDGE = _DynamicStr(lambda: ("\nthink knowledge for reference:\n" + _THINK_KNOWLEDGE_MD\
        + "\n" + base_knowledge_to_str(get_guide_db("think"))) if (_THINK_KNOWLEDGE_MD.strip() or get_guide_db("think")) else "")
+
+
+ACTION_GUIDE = _DynamicStr(lambda: ("\naction guide for reference:\n" + _ACTION_GUIDE_MD\
+       + "\n" + base_knowledge_to_str(get_guide_db("action"))) if (_ACTION_GUIDE_MD.strip() or get_guide_db("action")) else "")
+
+
+OBSERVE_GUIDE = _DynamicStr(lambda: ("\nobserve guide for reference:\n" + _OBSERVE_GUIDE_MD\
+       + "\n" + base_knowledge_to_str(get_guide_db("observe"))) if (_OBSERVE_GUIDE_MD.strip() or get_guide_db("observe")) else "")
 
 
 def _brief_body(value: str, label: str) -> str:
