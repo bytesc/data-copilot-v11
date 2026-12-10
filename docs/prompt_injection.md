@@ -118,15 +118,12 @@ value LONGTEXT
 | 表 | 查询函数 |
 |----|----------|
 | `base_knowledge` | `get_base_knowledge_db()` |
-| `doc_guide` | `get_doc_guide_db()` |
 | `db_query_guide` | `get_db_query_guide_db()` |
-| `code_guide` | `get_code_guide_db()` |
-| `graph_code_guide` | `get_graph_code_guide_db()` |
-| `think_guide` | `get_think_guide_db()` |
+| `guide`（`type=code/think/doc`） | `get_guide_db(guide_type)` |
 
 另外，`brief_info` 表（结构为 `attr` / `value`）用于存储 `db_brief`、`base_knowledge_brief`、`mcp_brief`、`custom_func_brief` 的 DB 侧内容；`_get_brief_value()` 会把它**追加**到对应 MD 内容之后（`md_fallback + "\n\n" + db_value`，是合并而非覆盖），两者一起注入。
 
-> 注：上表中的 `base_knowledge`、`doc_guide`、`code_guide`、`graph_code_guide`、`think_guide` 五张表**仅在 `enable_base_knowledge` 为 true 时由 `main.py` 启动创建**（`db_query_guide` 与本段的 `brief_info` 不受该开关影响，始终创建）。关闭 `enable_base_knowledge` 后这些表不存在，依赖它们的注入源（`BASE`、`DOC`、`THINK_KNOWLEDGE`、代码生成的 `code_guide` / `graph_code_guide`、`explore_base_knowledge`）会静默为空并打印 `[WARNING]`。手动 `init.sql` 部署受此影响；`docker/docker-init.sysdb.sql` 无条件建表，不受影响。
+> 注：上表中的 `base_knowledge`、`guide` 两张表**仅在 `enable_base_knowledge` 为 true 时由 `main.py` 启动创建**（`db_query_guide` 与本段的 `brief_info` 不受该开关影响，始终创建）。关闭 `enable_base_knowledge` 后这些表不存在，依赖它们的注入源（`BASE`、`DOC`、`THINK_KNOWLEDGE`、代码生成的 `guide`（type=code）注入、`explore_base_knowledge`）会静默为空并打印 `[WARNING]`。手动 `init.sql` 部署受此影响；`docker/docker-init.sysdb.sql` 无条件建表，不受影响。
 
 ### 3. 动态注入机制：`_DynamicStr`
 
@@ -158,13 +155,13 @@ CUSTOM_FUNC_BRIEF = _DynamicStr(lambda: _get_brief_value(...))
 BASE = _DynamicStr(lambda: "\nbase knowledge for reference:\n" + _BASE_MD
        + "\n" + base_knowledge_to_str(get_base_knowledge_db()))
 DOC = _DynamicStr(lambda: ("\ndoc reference(just for reference):\n" + _DOC_MD
-       + "\n" + base_knowledge_to_str(get_doc_guide_db())) if (_DOC_MD.strip() or get_doc_guide_db()) else "")
+       + "\n" + base_knowledge_to_str(get_guide_db("doc"))) if (_DOC_MD.strip() or get_guide_db("doc")) else "")
 
 DB_QUERY_GUIDE = _DynamicStr(_format_db_query_guide)
 # _format_db_query_guide() 内部: 内容均为空时返回 ""，不显示标签
 
 THINK_KNOWLEDGE = _DynamicStr(lambda: ("\nthink knowledge for reference:\n" + _THINK_KNOWLEDGE_MD
-       + "\n" + base_knowledge_to_str(get_think_guide_db())) if (_THINK_KNOWLEDGE_MD.strip() or get_think_guide_db()) else "")
+       + "\n" + base_knowledge_to_str(get_guide_db("think"))) if (_THINK_KNOWLEDGE_MD.strip() or get_guide_db("think")) else "")
 ```
 
 ---
@@ -181,7 +178,7 @@ THINK_KNOWLEDGE = _DynamicStr(lambda: ("\nthink knowledge for reference:\n" + _T
 
 ```
 {TARGET}（可选）           → target_knowledge.md，仅 enable_target_knowledge=true 且内容非空时注入
-{THINK_KNOWLEDGE}         → MD think_guide.md + DB think_guide 表（全量）
+{THINK_KNOWLEDGE}         → MD think_guide.md + DB guide 表（type=think，全量）
 {Context}                 → history_to_text(prepare_trimmed_context(...))，裁剪后的历史
 {Blackboard}              → blackboard_section(conversation_history)
 {BRIEF_INFO}              → BRIEF_INFO 聚合
@@ -269,7 +266,7 @@ THINK_KNOWLEDGE = _DynamicStr(lambda: ("\nthink knowledge for reference:\n" + _T
 {Blackboard}              → blackboard_section(conversation_history)
 ```
 
-**功能：** 查询业务知识并筛选出相关的条目。doc_guide、think_guide、code_guide 不再由此阶段注入。
+**功能：** 查询业务知识并筛选出相关的条目。guide（type=doc/think/code）不再由此阶段注入。
 
 ---
 
@@ -293,7 +290,7 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 
 | 注入内容 | 来源 | 说明 |
 |----------|------|------|
-| `knowledge` | `BASE_MD` + `code_guide` + `graph_code_guide` | MD base_knowledge.md + DB code_guide 表 + DB graph_code_guide 表；DB base_knowledge 全量不在此注入（其选中条目已由 blackboard 的 KNOWLEDGE 区提供），避免重复 |
+| `knowledge` | `BASE_MD` + `guide`（type=code） | MD base_knowledge.md + DB guide 表（type=code）；DB base_knowledge 全量不在此注入（其选中条目已由 blackboard 的 KNOWLEDGE 区提供），避免重复 |
 | `database` | `get_db_info_prompt()` | 数据库表结构；若 blackboard 已有 `schema_detail` 则跳过，避免重复 |
 | `blackboard_text` | `blackboard_to_text(blackboard)` | 完整探索结果（DB / FUNC / KNOWLEDGE / MCP）；此阶段省略 FUNC 区的 `func_docs`，因为 `function_info` 已包含选中函数的 docstring |
 | `target_section` | `TARGET` | target_knowledge.md；仅 `enable_target_knowledge=true`（默认 `false`）时注入 |
@@ -319,7 +316,7 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 
 ```
 {BASE_MD}                 → MD base_knowledge.md（仅 MD）
-{DOC}                     → MD doc_guide.md + DB doc_guide 表
+{DOC}                     → MD doc_guide.md + DB guide 表（type=doc）
 {Blackboard}              → blackboard_section(conversation_history)
 ```
 
@@ -360,7 +357,7 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 | **Act - explore_functions** | `act.py` | `CUSTOM_FUNC_BRIEF`, 函数目录 | ✅ | MD + DB + blackboard |
 | **Act - explore_base_knowledge** | `act.py` | `BASE_KNOWLEDGE_BRIEF`, `base_knowledge` 表（仅此一张表） | ✅ | MD + DB + blackboard |
 | **Act - explore_mcp** | `act.py` | `MCP_BRIEF`, MCP 工具目录 | ✅ | MD + DB + blackboard |
-| **Act - generate_and_execute** | `agent.py` | `BASE_MD`, `code_guide`, `graph_code_guide`, `TARGET`（可选） | ✅ | MD + DB + blackboard |
+| **Act - generate_and_execute** | `agent.py` | `BASE_MD`, `guide`（type=code）, `TARGET`（可选） | ✅ | MD + DB + blackboard |
 | **Act - generate_document** | `document_generator.py` | `BASE_MD`, `DOC`, `TARGET`（可选） | ✅ | MD + DB + blackboard |
 | **Observe** | `observe.py` | `Context`, `ACTIONS_BRIEF`, `TARGET`（可选） | ✅ | blackboard + 裁剪历史 |
 
@@ -372,7 +369,7 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 
 | 函数 | 说明 |
 |------|------|
-| `get_graph_code_guide_db(key=None, threshold=0.3)` | 读取 `graph_code_guide` 表全部记录（无 LLM 查询版本），供代码生成阶段注入 |
+| `get_guide_db(guide_type, key=None, threshold=0.3)` | 读取 `guide` 表中指定 `type`（`code`/`think`/`doc`）的全部记录，供对应注入点使用 |
 
 ---
 
@@ -381,8 +378,8 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 | 函数 | 写入表 | 所在文件 |
 |------|--------|----------|
 | `set_base_knowledge(text)` | `base_knowledge` | `agent/tools/base_knowledge/set_base_knowledge.py` |
-| `set_code_guide(text)` | `code_guide` | `agent/tools/base_knowledge/set_code_guide.py` |
-| `set_think_guide(text)` | `think_guide` | `agent/tools/base_knowledge/set_think_guide.py` |
+| `set_code_guide(text)` | `guide`（type=code） | `agent/tools/base_knowledge/set_code_guide.py` |
+| `set_think_guide(text)` | `guide`（type=think） | `agent/tools/base_knowledge/set_think_guide.py` |
 
 写入后，下一次访问 `BASE` 等变量时自动生效，无需重启。
 
@@ -412,9 +409,9 @@ cot_prompt = pre_prompt + function_prompt + function_info +
                          knowledge
     {THINK_  {DB_BRIEF}  {BASE_       knowledge    {BASE_MD}     {CUSTOM_     {TARGET}
      KNOWLEDGE}{DB_QUERY_ KNOWLEDGE    = BASE_MD +  {DOC}         FUNC_        {Context}
-    {BRIEF_   GUIDE}     _BRIEF}      code_guide                 BRIEF}       {Blackboard}
-     INFO}                             + graph_                                {ACTIONS_
-                                       code_guide                               BRIEF}
+    {BRIEF_   GUIDE}     _BRIEF}      guide                     BRIEF}       {Blackboard}
+     INFO}                             (type=code)                            {ACTIONS_
+                                                                               BRIEF}
 ```
 
 > 上图为 MD/DB 知识源。blackboard 是独立的第三类来源：从完整 `conversation_history` 读取，经 `blackboard_section` 注入所有阶段，不经过 `trimmed_context`。
@@ -427,8 +424,8 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 |------|------|
 | `agent/tools/base_knowledge/get_base_knowledge.py` | 核心：`_DynamicStr`、`get_*_db()`、`_get_brief_value()`、模块级变量 |
 | `agent/tools/base_knowledge/set_base_knowledge.py` | 写入 `base_knowledge` 表 |
-| `agent/tools/base_knowledge/set_code_guide.py` | 写入 `code_guide` 表 |
-| `agent/tools/base_knowledge/set_think_guide.py` | 写入 `think_guide` 表 |
+| `agent/tools/base_knowledge/set_code_guide.py` | 写入 `guide` 表（type=code） |
+| `agent/tools/base_knowledge/set_think_guide.py` | 写入 `guide` 表（type=think） |
 | `agent/tools/base_knowledge/knowledge_docs/` | MD 知识文件目录 |
 | `agent/think.py` | Think 阶段 prompt 构建 |
 | `agent/action.py` | Action 阶段 prompt 构建 |
@@ -440,12 +437,9 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 | `utils/context_trim.py` | 裁剪普通历史（跳过 blackboard） |
 | `utils/front_utils.py` | `history_to_text`：普通条目渲染（跳过 blackboard） |
 | `data_access/brief_info_db.py` | `brief_info` 表定义 |
-| `data_access/code_guide_db.py` | `code_guide` 表定义 |
-| `data_access/graph_code_guide_db.py` | `graph_code_guide` 表定义 |
+| `data_access/guide_db.py` | 统一 `guide` 表定义（`type=code/think/doc`） |
 | `data_access/base_knowledge_db.py` | `base_knowledge` 表定义 |
 | `data_access/db_query_guide_db.py` | `db_query_guide` 表定义 |
-| `data_access/doc_guide_db.py` | `doc_guide` 表定义 |
-| `data_access/think_guide_db.py` | `think_guide` 表定义 |
 | `data_access/sys_db_conn.py` | 系统数据库连接 |
 | `docker/docker-init.sysdb.sql` | Docker 系统库初始化脚本（会话日志/知识/审计/用户一般信息） |
 | `init.sql` | 系统数据库 `data_copilot_v11_land_sys` 的初始化脚本（含全部系统表） |

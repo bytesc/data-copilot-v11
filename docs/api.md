@@ -746,10 +746,9 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 |------|----------|------|
 | 基础知识 | `/api/sys-knowledge/base-knowledge/` | 领域基础知识库 |
 | DB 查询指南 | `/api/sys-knowledge/db-query-guide/` | SQL 查询最佳实践 |
-| 代码指南 | `/api/sys-knowledge/code-guide/` | 代码生成规则 |
-| 图表代码指南 | `/api/sys-knowledge/graph-code-guide/` | 图表绘制规则 |
-| 思考指南 | `/api/sys-knowledge/think-guide/` | 思考策略 |
-| 文档指南 | `/api/sys-knowledge/doc-guide/` | 文档生成规则 |
+| 指南 | `/api/sys-knowledge/guide/` | 统一指南表，按 `type` 区分：`code`（代码生成规则）/ `think`（思考策略）/ `doc`（文档生成规则） |
+
+> `guide` 资源比其他资源多一个 `type` 字段（`code` / `think` / `doc`，其他值返回 `400`）。LIST 支持可选查询参数 `?type=code` 过滤；GET/CREATE/PUT/DELETE 的响应与请求体中均含 `type`；`(type, key)` 组合唯一（重复返回 `409`）。
 
 每个资源 5 个操作：
 

@@ -97,15 +97,14 @@
 import { ref, computed, onMounted, watch } from 'vue'
 
 const guideTabs = [
-  { key: 'code-guide', label: 'Code Guide' },
-  { key: 'graph-code-guide', label: 'Graph Code Guide' },
-  { key: 'think-guide', label: 'Think Guide' },
-  { key: 'doc-guide', label: 'Doc Guide' },
+  { key: 'code', label: 'Code Guide' },
+  { key: 'think', label: 'Think Guide' },
+  { key: 'doc', label: 'Doc Guide' },
 ]
 
-const activeTab = ref('code-guide')
+const activeTab = ref('code')
 const currentTab = computed(() => guideTabs.find(t => t.key === activeTab.value))
-const apiBase = computed(() => `/api/sys-knowledge/${activeTab.value}`)
+const apiBase = '/api/sys-knowledge/guide'
 
 const items = ref([])
 const loading = ref(true)
@@ -138,7 +137,7 @@ async function fetchItems() {
   loading.value = true
   error.value = ''
   try {
-    const res = await fetch(`${apiBase.value}/`)
+    const res = await fetch(`${apiBase}/?type=${activeTab.value}`)
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     items.value = await res.json()
   } catch (e) {
@@ -180,19 +179,21 @@ async function save() {
   saving.value = true
   formError.value = ''
   try {
-    const body = { key: formKey.value.trim(), value: formValue.value }
+    const payload = editingItem.value
+      ? { key: formKey.value.trim(), value: formValue.value }
+      : { type: activeTab.value, key: formKey.value.trim(), value: formValue.value }
     let res
     if (editingItem.value) {
-      res = await fetch(`${apiBase.value}/${editingItem.value.id}`, {
+      res = await fetch(`${apiBase}/${editingItem.value.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(payload),
       })
     } else {
-      res = await fetch(`${apiBase.value}/`, {
+      res = await fetch(`${apiBase}/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(payload),
       })
     }
     if (!res.ok) {
@@ -216,7 +217,7 @@ function confirmDelete(item) {
 async function doDelete() {
   if (!deleteTarget.value) return
   try {
-    const res = await fetch(`${apiBase.value}/${deleteTarget.value.id}`, { method: 'DELETE' })
+    const res = await fetch(`${apiBase}/${deleteTarget.value.id}`, { method: 'DELETE' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     await fetchItems()
   } catch (e) {

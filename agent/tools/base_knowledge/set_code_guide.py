@@ -1,10 +1,12 @@
 import json
 from sqlalchemy import select, insert
 from data_access.sys_db_conn import sys_engine
-from data_access.code_guide_db import code_guide
+from data_access.guide_db import guide
 from agent.tools.tools_def import llm
 from utils.context_trim import call_with_context_retry, cap_text
 from utils.perf_log import perf_context
+
+_GUIDE_TYPE = "code"
 
 
 def set_code_guide(text=""):
@@ -58,7 +60,7 @@ Example:
 def _get_existing_guide():
     try:
         with sys_engine.connect() as conn:
-            result = conn.execute(select(code_guide))
+            result = conn.execute(select(guide).where(guide.c.type == _GUIDE_TYPE))
             rows = result.fetchall()
             return {row.key: row.value for row in rows}
     except Exception as e:
@@ -78,15 +80,15 @@ def _save_guide(knowledge):
         try:
             for key, value in knowledge.items():
                 existing = conn.execute(
-                    select(code_guide).where(code_guide.c.key == key)
+                    select(guide).where(guide.c.type == _GUIDE_TYPE, guide.c.key == key)
                 ).fetchone()
                 if existing:
                     conn.execute(
-                        code_guide.update().where(code_guide.c.key == key).values(value=str(value))
+                        guide.update().where(guide.c.id == existing.id).values(value=str(value))
                     )
                 else:
                     conn.execute(
-                        insert(code_guide).values(key=key, value=str(value))
+                        insert(guide).values(type=_GUIDE_TYPE, key=key, value=str(value))
                     )
             trans.commit()
             return list(knowledge.keys())

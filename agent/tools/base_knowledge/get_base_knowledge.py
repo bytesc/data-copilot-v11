@@ -5,10 +5,7 @@ from sqlalchemy import select
 from data_access.sys_db_conn import sys_engine
 from data_access.base_knowledge_db import base_knowledge
 from data_access.db_query_guide_db import db_query_guide
-from data_access.doc_guide_db import doc_guide
-from data_access.code_guide_db import code_guide
-from data_access.graph_code_guide_db import graph_code_guide
-from data_access.think_guide_db import think_guide
+from data_access.guide_db import guide
 from data_access.brief_info_db import brief_info
 from utils.get_config import config_data
 
@@ -83,32 +80,17 @@ def get_db_query_guide_db(key=None, threshold=0.3):
         return {}
 
 
-def get_doc_guide_db(key=None, threshold=0.3):
+def get_guide_db(guide_type, key=None, threshold=0.3):
+    """Read guide rows of one ``guide_type`` from the unified ``guide`` table.
+
+    ``guide_type`` is one of ``code`` / ``think`` / ``doc``. Returns a mapping
+    ``{key: {"id": ..., "value": ...}}``. When ``key`` is given, only entries
+    whose key is similar enough (SequenceMatcher ratio >= ``threshold``) are
+    returned; otherwise the whole type is returned.
+    """
     try:
         with sys_engine.connect() as conn:
-            rows = conn.execute(select(doc_guide)).fetchall()
-            all_doc = {row.key: {"id": row.id, "value": row.value} for row in rows}
-
-        if not key:
-            return all_doc
-
-        from difflib import SequenceMatcher
-        result = {}
-        for db_key, db_value in all_doc.items():
-            for search_key in key:
-                if SequenceMatcher(None, search_key, db_key).ratio() >= threshold:
-                    result[db_key] = db_value
-                    break
-        return result
-    except Exception as e:
-        print(f"[WARNING] Failed to read doc_guide from db: {e}")
-        return {}
-
-
-def get_code_guide_db(key=None, threshold=0.3):
-    try:
-        with sys_engine.connect() as conn:
-            rows = conn.execute(select(code_guide)).fetchall()
+            rows = conn.execute(select(guide).where(guide.c.type == guide_type)).fetchall()
             all_guide = {row.key: {"id": row.id, "value": row.value} for row in rows}
 
         if not key:
@@ -123,51 +105,7 @@ def get_code_guide_db(key=None, threshold=0.3):
                     break
         return result
     except Exception as e:
-        print(f"[WARNING] Failed to read code_guide from db: {e}")
-        return {}
-
-
-def get_graph_code_guide_db(key=None, threshold=0.3):
-    try:
-        with sys_engine.connect() as conn:
-            rows = conn.execute(select(graph_code_guide)).fetchall()
-            all_guide = {row.key: {"id": row.id, "value": row.value} for row in rows}
-
-        if not key:
-            return all_guide
-
-        from difflib import SequenceMatcher
-        result = {}
-        for db_key, db_value in all_guide.items():
-            for search_key in key:
-                if SequenceMatcher(None, search_key, db_key).ratio() >= threshold:
-                    result[db_key] = db_value
-                    break
-        return result
-    except Exception as e:
-        print(f"[WARNING] Failed to read graph_code_guide from db: {e}")
-        return {}
-
-
-def get_think_guide_db(key=None, threshold=0.3):
-    try:
-        with sys_engine.connect() as conn:
-            rows = conn.execute(select(think_guide)).fetchall()
-            all_knowledge = {row.key: {"id": row.id, "value": row.value} for row in rows}
-
-        if not key:
-            return all_knowledge
-
-        from difflib import SequenceMatcher
-        result = {}
-        for db_key, db_value in all_knowledge.items():
-            for search_key in key:
-                if SequenceMatcher(None, search_key, db_key).ratio() >= threshold:
-                    result[db_key] = db_value
-                    break
-        return result
-    except Exception as e:
-        print(f"[WARNING] Failed to read think_guide from db: {e}")
+        print(f"[WARNING] Failed to read {guide_type} guide from db: {e}")
         return {}
 
 
@@ -253,13 +191,13 @@ BASE = _DynamicStr(lambda: "\nbase knowledge for reference:\n" + _BASE_MD\
 BASE_MD = _DynamicStr(lambda: ("\nbase knowledge for reference:\n" + _BASE_MD) if _BASE_MD.strip() else "")
 
 DOC = _DynamicStr(lambda: ("\ndoc reference(just for reference):\n" + _DOC_MD\
-+ "\n" + base_knowledge_to_str(get_doc_guide_db())) if (_DOC_MD.strip() or get_doc_guide_db()) else "")
++ "\n" + base_knowledge_to_str(get_guide_db("doc"))) if (_DOC_MD.strip() or get_guide_db("doc")) else "")
 
 
 TARGET = _DynamicStr(lambda: ("\nTarget:\n" + _TARGET_MD) if _TARGET_MD else "")
 
 THINK_KNOWLEDGE = _DynamicStr(lambda: ("\nthink knowledge for reference:\n" + _THINK_KNOWLEDGE_MD\
-       + "\n" + base_knowledge_to_str(get_think_guide_db())) if (_THINK_KNOWLEDGE_MD.strip() or get_think_guide_db()) else "")
+       + "\n" + base_knowledge_to_str(get_guide_db("think"))) if (_THINK_KNOWLEDGE_MD.strip() or get_guide_db("think")) else "")
 
 
 def _brief_body(value: str, label: str) -> str:

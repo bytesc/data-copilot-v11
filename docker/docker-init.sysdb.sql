@@ -104,33 +104,13 @@ CREATE TABLE IF NOT EXISTS `db_query_guide` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='查询指南表';
 
-CREATE TABLE IF NOT EXISTS `doc_guide` (
+CREATE TABLE IF NOT EXISTS `guide` (
   `id` INT NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `key` TEXT NOT NULL COMMENT '文档指南键',
-  `value` LONGTEXT COMMENT '文档指南值',
+  `type` TEXT NOT NULL COMMENT '指南类型: code/think/doc',
+  `key` TEXT NOT NULL COMMENT '指南键',
+  `value` LONGTEXT COMMENT '指南值',
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='文档指南表';
-
-CREATE TABLE IF NOT EXISTS `code_guide` (
-  `id` INT NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `key` TEXT NOT NULL COMMENT '代码指南键',
-  `value` LONGTEXT COMMENT '代码指南值',
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='代码指南表';
-
-CREATE TABLE IF NOT EXISTS `graph_code_guide` (
-  `id` INT NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `key` TEXT NOT NULL COMMENT '图表代码指南键',
-  `value` LONGTEXT COMMENT '图表代码指南值',
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='图谱代码指南表';
-
-CREATE TABLE IF NOT EXISTS `think_guide` (
-  `id` INT NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `key` TEXT NOT NULL COMMENT '思考指南键',
-  `value` LONGTEXT COMMENT '思考指南值',
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='思考指南表';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='指南表';
 
 CREATE TABLE IF NOT EXISTS `brief_info` (
   `attr` TEXT NOT NULL COMMENT '属性名称',

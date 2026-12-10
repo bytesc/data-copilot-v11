@@ -182,10 +182,7 @@ def _content_disposition(filename):
 
 from data_access.base_knowledge_db import create_base_knowledge_table
 from data_access.db_query_guide_db import create_db_query_guide_table
-from data_access.doc_guide_db import create_doc_guide_table
-from data_access.code_guide_db import create_code_guide_table
-from data_access.graph_code_guide_db import create_graph_code_guide_table
-from data_access.think_guide_db import create_think_guide_table
+from data_access.guide_db import create_guide_table
 from data_access.brief_info_db import create_brief_info_table, init_brief_info
 from data_access.user_profile_db import create_user_profile_table
 
@@ -200,10 +197,7 @@ create_user_profile_table()
 init_brief_info()
 if _ENABLE_BASE_KNOWLEDGE:
     create_base_knowledge_table()
-    create_doc_guide_table()
-    create_code_guide_table()
-    create_graph_code_guide_table()
-    create_think_guide_table()
+    create_guide_table()
 
 # DATABASE_URL = config_data['mysql']
 # engine = sqlalchemy.create_engine(DATABASE_URL)

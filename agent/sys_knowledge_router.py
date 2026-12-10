@@ -1,14 +1,11 @@
 import asyncio
 from pydantic import BaseModel
-from fastapi import APIRouter, HTTPException, Request, Depends
+from fastapi import APIRouter, HTTPException, Request, Depends, Query
 from sqlalchemy import insert, select, update, delete
 from data_access.sys_db_conn import sys_engine
 from data_access.base_knowledge_db import base_knowledge
 from data_access.db_query_guide_db import db_query_guide
-from data_access.code_guide_db import code_guide
-from data_access.graph_code_guide_db import graph_code_guide
-from data_access.think_guide_db import think_guide
-from data_access.doc_guide_db import doc_guide
+from data_access.guide_db import guide
 from data_access.brief_info_db import brief_info
 from utils.get_config import config_data
 
@@ -41,6 +38,18 @@ class KnowledgeEntry(BaseModel):
 
 
 class KnowledgeUpdate(BaseModel):
+    key: str | None = None
+    value: str | None = None
+
+
+class GuideEntry(BaseModel):
+    type: str
+    key: str
+    value: str
+
+
+class GuideUpdate(BaseModel):
+    type: str | None = None
     key: str | None = None
     value: str | None = None
 
@@ -167,76 +176,94 @@ def delete_db_query_guide(item_id: int):
     return {"deleted": True, "id": item_id}
 
 
-# ---- code_guide CRUD ----
+# ---- guide CRUD (unified: code / think / doc, discriminated by `type`) ----
 
-_GUIDE_TABLES = {
-    "code-guide": code_guide,
-    "graph-code-guide": graph_code_guide,
-    "think-guide": think_guide,
-    "doc-guide": doc_guide,
-}
+_GUIDE_TYPES = ("code", "think", "doc")
 
 
-def _register_guide_crud(guide_name: str, table):
-    route_prefix = f"/api/sys-knowledge/{guide_name}"
+def _require_valid_guide_type(guide_type):
+    if guide_type not in _GUIDE_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported guide type '{guide_type}'. Allowed: {', '.join(_GUIDE_TYPES)}",
+        )
 
-    @router.get(f"{route_prefix}/")
-    def list_guide():
-        with sys_engine.connect() as conn:
-            rows = conn.execute(select(table).order_by(table.c.id)).fetchall()
-        return [{"id": r.id, "key": r.key, "value": r.value} for r in rows]
 
-    @router.get(f"{route_prefix}/{{item_id}}")
-    def get_guide(item_id: int):
-        with sys_engine.connect() as conn:
-            row = conn.execute(select(table).where(table.c.id == item_id)).fetchone()
-        if not row:
+def _ensure_guide_key_unique(conn, guide_type, key, exclude_id):
+    """Reject a (type, key) duplicate with 409, mirroring `_ensure_key_unique`."""
+    conditions = [guide.c.type == guide_type, guide.c.key == key]
+    if exclude_id is not None:
+        conditions.append(guide.c.id != exclude_id)
+    existing = conn.execute(select(guide).where(*conditions)).fetchone()
+    if existing:
+        raise HTTPException(status_code=409, detail=f"Key '{key}' already exists for type '{guide_type}'")
+
+
+@router.get("/api/sys-knowledge/guide/")
+def list_guide(guide_type: str | None = Query(None, alias="type")):
+    with sys_engine.connect() as conn:
+        stmt = select(guide)
+        if guide_type is not None:
+            _require_valid_guide_type(guide_type)
+            stmt = stmt.where(guide.c.type == guide_type)
+        rows = conn.execute(stmt.order_by(guide.c.type, guide.c.id)).fetchall()
+    return [{"id": r.id, "type": r.type, "key": r.key, "value": r.value} for r in rows]
+
+
+@router.get("/api/sys-knowledge/guide/{item_id}")
+def get_guide(item_id: int):
+    with sys_engine.connect() as conn:
+        row = conn.execute(select(guide).where(guide.c.id == item_id)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"id": row.id, "type": row.type, "key": row.key, "value": row.value}
+
+
+@router.post("/api/sys-knowledge/guide/")
+def create_guide(entry: GuideEntry):
+    _require_valid_guide_type(entry.type)
+    with sys_engine.connect() as conn:
+        _ensure_guide_key_unique(conn, entry.type, entry.key, None)
+        result = conn.execute(insert(guide).values(type=entry.type, key=entry.key, value=entry.value))
+        conn.commit()
+        new_id = result.inserted_primary_key[0]
+    return {"id": new_id, "type": entry.type, "key": entry.key, "value": entry.value}
+
+
+@router.put("/api/sys-knowledge/guide/{item_id}")
+def update_guide(item_id: int, entry: GuideUpdate):
+    with sys_engine.connect() as conn:
+        existing = conn.execute(select(guide).where(guide.c.id == item_id)).fetchone()
+        if not existing:
             raise HTTPException(status_code=404, detail="Not found")
-        return {"id": row.id, "key": row.key, "value": row.value}
-
-    @router.post(f"{route_prefix}/")
-    def create_guide(entry: KnowledgeEntry):
-        with sys_engine.connect() as conn:
-            existing = conn.execute(select(table).where(table.c.key == entry.key)).fetchone()
-            if existing:
-                raise HTTPException(status_code=409, detail=f"Key '{entry.key}' already exists")
-            result = conn.execute(insert(table).values(key=entry.key, value=entry.value))
-            conn.commit()
-            new_id = result.inserted_primary_key[0]
-        return {"id": new_id, "key": entry.key, "value": entry.value}
-
-    @router.put(f"{route_prefix}/{{item_id}}")
-    def update_guide(item_id: int, entry: KnowledgeUpdate):
-        with sys_engine.connect() as conn:
-            existing = conn.execute(select(table).where(table.c.id == item_id)).fetchone()
-            if not existing:
-                raise HTTPException(status_code=404, detail="Not found")
-            updates = {}
-            if entry.key is not None:
-                _ensure_key_unique(conn, table, entry.key, item_id)
-                updates["key"] = entry.key
-            if entry.value is not None:
-                updates["value"] = entry.value
-            if not updates:
-                raise HTTPException(status_code=400, detail="No fields to update")
-            conn.execute(update(table).where(table.c.id == item_id).values(**updates))
-            conn.commit()
-            row = conn.execute(select(table).where(table.c.id == item_id)).fetchone()
-        return {"id": row.id, "key": row.key, "value": row.value}
-
-    @router.delete(f"{route_prefix}/{{item_id}}")
-    def delete_guide(item_id: int):
-        with sys_engine.connect() as conn:
-            existing = conn.execute(select(table).where(table.c.id == item_id)).fetchone()
-            if not existing:
-                raise HTTPException(status_code=404, detail="Not found")
-            conn.execute(delete(table).where(table.c.id == item_id))
-            conn.commit()
-        return {"deleted": True, "id": item_id}
+        updates = {}
+        target_type = existing.type
+        if entry.type is not None:
+            _require_valid_guide_type(entry.type)
+            updates["type"] = entry.type
+            target_type = entry.type
+        if entry.key is not None:
+            _ensure_guide_key_unique(conn, target_type, entry.key, item_id)
+            updates["key"] = entry.key
+        if entry.value is not None:
+            updates["value"] = entry.value
+        if not updates:
+            raise HTTPException(status_code=400, detail="No fields to update")
+        conn.execute(update(guide).where(guide.c.id == item_id).values(**updates))
+        conn.commit()
+        row = conn.execute(select(guide).where(guide.c.id == item_id)).fetchone()
+    return {"id": row.id, "type": row.type, "key": row.key, "value": row.value}
 
 
-for guide_name, table in _GUIDE_TABLES.items():
-    _register_guide_crud(guide_name, table)
+@router.delete("/api/sys-knowledge/guide/{item_id}")
+def delete_guide(item_id: int):
+    with sys_engine.connect() as conn:
+        existing = conn.execute(select(guide).where(guide.c.id == item_id)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Not found")
+        conn.execute(delete(guide).where(guide.c.id == item_id))
+        conn.commit()
+    return {"deleted": True, "id": item_id}
 
 
 # ---- brief_info (edit-only, no create/delete) ----

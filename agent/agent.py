@@ -5,7 +5,7 @@ import time as _time
 
 import pandas as pd
 
-from .tools.base_knowledge.get_base_knowledge import BASE_MD, TARGET, get_code_guide_db, get_graph_code_guide_db, base_knowledge_to_str
+from .tools.base_knowledge.get_base_knowledge import BASE_MD, TARGET, get_guide_db, base_knowledge_to_str
 from .tools.copilot.utils.code_insert import insert_lines_into_function
 from .tools.tools_def import engine, llm, exe_sql, read_only_engine
 
@@ -129,12 +129,9 @@ def get_cot_code_prompt(context_text, tables=None, selected_fields=None, selecte
     # table here would duplicate them, so only `base_knowledge.md` (never offered
     # to `explore_base_knowledge`) is injected here.
     knowledge = str(BASE_MD) + "\n" if str(BASE_MD).strip() else ""
-    code_guide_data = get_code_guide_db()
+    code_guide_data = get_guide_db("code")
     if code_guide_data:
         knowledge += "\nCode Guide:\n" + base_knowledge_to_str(code_guide_data) + "\n"
-    graph_code_guide_data = get_graph_code_guide_db()
-    if graph_code_guide_data:
-        knowledge += "\nGraph Code Guide:\n" + base_knowledge_to_str(graph_code_guide_data) + "\n"
     blackboard_text = ""
     if blackboard:
         # `function_info` below already carries the selected functions'
