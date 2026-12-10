@@ -2,6 +2,83 @@
 
 以下步骤说明如何在 `generate_and_execute` 的代码生成阶段中添加新的可用函数。
 
+## custom function 怎么访问 LLM / 数据 / 网页（必读）
+
+custom function 运行在沙箱子进程里，访问外部资源只有三条通道。下面给出各自可照抄的写法（均来自 `agent/tools/custom_tools_def.py` 的现有代码）：
+
+**1) LLM — 只能用 `get_llm_dynamic()` 代理调。** 子进程没有 key，调用会被自动转发回父进程：
+
+```python
+from agent.utils.llm_access.LLM import get_llm_dynamic
+from utils.context_trim import call_with_context_retry
+
+llm = get_llm_dynamic()                      # 模块级代理
+
+def ask_llm(question: str) -> str:
+    """
+    ask_llm(question: str) -> str:
+    把问题交给当前模型，返回回复文本。
+
+    Args:
+    - question (str): 提问内容。
+
+    Returns:
+    - str: 模型回复文本。
+    """
+    return call_with_context_retry(lambda level: question, llm).content
+```
+
+> 也可直接 `llm.chat.completions.create(model=..., messages=[...], extra_body=get_extra_body(...))`，见 `agent/tools/copilot/utils/call_llm_test.py` 的 `call_llm`。
+
+**2) 数据 — 用注入的 engine（只读），SQL 随便写：**
+
+```python
+import pandas as pd
+from .tools_def import read_only_engine     # 沙箱内只有只读账号
+
+def query_data(sql: str) -> pd.DataFrame:
+    """
+    query_data(sql: str) -> pd.DataFrame:
+    用只读账号执行 SELECT/SHOW，返回 DataFrame。
+
+    Args:
+    - sql (str): 只读 SQL。
+
+    Returns:
+    - pd.DataFrame: 查询结果。
+    """
+    return pd.read_sql(sql, read_only_engine)
+```
+
+**3) 网页 — `requests` 随便用，但域名必须在 `config/sandbox.yaml` 的 `allow_hosts` 里：**
+
+```python
+import requests
+
+def fetch_api(url: str) -> dict:
+    """
+    fetch_api(url: str) -> dict:
+    请求外部接口并返回 JSON。
+
+    Args:
+    - url (str): 完整 URL。
+
+    Returns:
+    - dict: 响应 JSON。
+    """
+    return requests.get(url, timeout=30).json()
+```
+
+```yaml
+# config/sandbox.yaml
+network:
+  allow_hosts:
+    - "api.example.com"     # ← 你的新域名（其子域后缀一并放行）
+  allow_ports: [80, 443, 3306]
+```
+
+> 机制细节（LLM 代理 / key 不进子进程、只读库、网络与文件白名单）见 [docs/code_execution_sandbox.md](code_execution_sandbox.md)。
+
 ## 流程概述
 
 ```
