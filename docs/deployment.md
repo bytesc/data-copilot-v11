@@ -22,6 +22,40 @@
 
 ---
 
+## 一键启动（可选，零改动）
+
+仓库根目录提供 **`start-all.ps1`**（Windows）与 **`start-all.sh`**（Linux/macOS），把上面这组
+「各自独立 project」的命令按 `querydb → sysdb → authdb → auth → backend → frontend` 顺序串起来执行。
+
+它只调用现有的 `docker compose -f <文件> -p <project> …` 命令，**不新增/修改任何 compose 文件、
+不合并 project、不引入共享网络**，因此完全保留「6 个独立单容器、走宿主机发布端口互访」的现有模型；
+单个服务仍可用原命令单独启停 / 重建 / 换机器。
+
+```powershell
+# Windows
+.\start-all.ps1                 # 一键启动（不重建镜像）
+.\start-all.ps1 -Build          # 一键启动并重建 auth / backend / frontend 镜像
+.\start-all.ps1 -Action status  # 只看 6 个容器状态
+.\start-all.ps1 -Action logs    # 看每个 stack 最近日志
+.\start-all.ps1 -Action down    # 一键停止（反序）
+.\start-all.ps1 -Action restart # 一键重启
+```
+
+```bash
+# Linux / macOS
+./start-all.sh                  # 一键启动（不重建镜像）
+./start-all.sh up build         # 一键启动并重建 auth / backend / frontend 镜像
+./start-all.sh status           # 只看 6 个容器状态
+./start-all.sh logs             # 看每个 stack 最近日志
+./start-all.sh down             # 一键停止（反序）
+./start-all.sh restart [build]  # 一键重启
+```
+
+> 前置条件与手动部署完全一致：先按 Docker 端口改好 `config/config.yaml` 与
+> `authserver/auth_config.yaml`，并放置两份内容一致的 `auth_service_token.txt`；脚本会先检查凭证文件缺失并给出可读报错。
+
+---
+
 ## Docker 配置文件
 
 Docker 是**备用部署方式**，不要求开箱即用：Docker 镜像用的就是项目里的

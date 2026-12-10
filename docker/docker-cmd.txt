@@ -56,6 +56,17 @@
 #   docker/docker-compose.backend.yml — backend.volumes
 # ============================================================
 
+# ============================================================
+# 一键启动（可选，零改动）：仓库根目录的 start-all.ps1 / start-all.sh 只是把下面
+# 「1)~4)」这组命令按 querydb->sysdb->authdb->auth->backend->frontend 顺序串起来执行，
+# 不新增/修改任何 compose 文件，不合并 project，不引入共享网络 —— 仍保留「6 个独立
+# 单容器、走宿主机发布端口互访」的现有模型。单独启停/重建/换机器照旧用下面的原命令。
+#   Windows:  .\start-all.ps1                 # 一键启动（不重建）
+#             .\start-all.ps1 -Build          # 启动并重建 auth/backend/frontend
+#             .\start-all.ps1 -Action down    # 反序停止
+#             .\start-all.ps1 -Action status  # 只看 6 容器状态
+#   Linux:    ./start-all.sh ; ./start-all.sh up build ; ./start-all.sh down ; ./start-all.sh status
+# ============================================================
 # 0) 首次部署前准备：
 #   a) 参考 Docker 示例改好项目配置（Docker 用这两份，构建时打进镜像）：
 #      config/config.yaml            ← 参考 config/config.docker.example.yaml（库端口 3307/3308、auth 9000）
