@@ -17,8 +17,16 @@ services:
       # 静态文件目录固定为 tmp_imgs，前后端共享
       - ../tmp_imgs:/app/tmp_imgs
       - ../doc_workspace:/app/doc_workspace
-      # 与 authserver 共享的内部凭证（gitignored，需先在宿主机放置）
-      - ../auth_service_token.txt:/app/auth_service_token.txt:ro
+      # 与 authserver 共享的内部凭证（gitignored，需先在宿主机放置）。
+      # create_host_path: false —— 文件缺失时 up 直接报错（bind source path does
+      # not exist），而不是像默认行为那样在宿主机静默创建一个同名目录（那会导致
+      # 后续即使补上文件也挂载不对，必须先删掉该目录）。
+      - type: bind
+        source: ../auth_service_token.txt
+        target: /app/auth_service_token.txt
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       - PYTHONUNBUFFERED=1
     # 让容器内能用 host.docker.internal 访问宿主机：本机 docker 起的 MySQL（querydb 3307 /

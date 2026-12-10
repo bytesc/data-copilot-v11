@@ -76,7 +76,7 @@ Base URL: `http://<host>:8008`
 }
 ```
 
-> **`models`** 按 `config/config.yaml` 的 `llm_models` 全量返回（上例仅列出前两个，实际还包含 `glm-5.3-flash`、`glm-5.3-flashx`）；默认（第一个）模型为 `deepseek-v4.1-flash`。
+> **`models`** 按 `config/config.yaml` 的 `llm_models` 全量返回（上例仅列出前两个；实际还包含 `glm-5.3-flash`、`glm-5.3-flashx`，以及经 token_proxy 的 `deepseek-v4.1-flash-p`）；默认（第一个）模型为 `deepseek-v4.1-flash`。
 
 > **`enable_edit`**: 设为 `false` 时，数据管理（`/api/db-overview/`、删表、数据/注释导出、注释编辑、上传）与系统知识管理（`/api/sys-knowledge/*`）等接口全部返回 `403`；前端同时隐藏 Data、Knowledge 页面并拦截其路由。
 > **启用鉴权后为"有效值"**：`enable_edit = 配置开关 && 调用者是 admin`。匿名/普通用户看到 `false`，用于前端一致地隐藏编辑入口。
@@ -988,8 +988,8 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 | 状态码 | 含义 |
 |--------|------|
-| 400 | 请求参数错误（如 sys-knowledge PUT 未提供任何字段、上传非 CSV/空文件）；JSON `POST/PUT/PATCH` 缺少 `{meta, data}` 信封也返回 400（`code` 为 `envelope_required`，见文首说明；唯一豁免为 `/api/doc-workspace/save/*`） |
-| 401 | 需要登录（`code: unauthorized`）。编辑类接口在 `enable_auth=true` 时要求携带有效 Bearer token |
+| 400 | 请求参数错误（如 sys-knowledge PUT 未提供任何字段、上传非 CSV/空文件）；JSON `POST/PUT/PATCH` 缺少 `{meta, data}` 信封也返回 400（`code` 为 `envelope_required`，见文首说明；唯一豁免为 `/api/doc-workspace/save/*`）；对需要持久化会话的接口（`/api/think/stream/`、`/api/action/stream/`、`/api/act/stream/`、`/api/observe/stream/`、`/api/generate-and-execute/stream/`、`/api/plain-chat/stream/`、`/api/exe-sql/`、`/api/generate-document/stream/`、`/api/generate-document/generate-yaml-outline/`、`/api/generate-document/finalize/`），信封 `data` 缺少非空 `session_id` 时返回 400（`code` 为 `session_id_required`） |
+| 401 | 需要登录。由中间件拦截的编辑类接口返回 `{"error": "Authentication required", "code": "unauthorized"}`（`allow_guest=false` 时游客被中间件拦截则为 `code: login_required`）；走依赖注入的会话列表 / Web 历史等接口返回 `{"detail": "Authentication required"}`（无 `code` 字段） |
 | 403 | 无权限或功能被禁用：`enable_edit=false` 时数据/知识管理接口；或 `enable_auth=true` 时非 admin 访问编辑类接口（`code: forbidden`） |
 | 404 | 资源不存在 |
 | 409 | 资源冲突（如键已存在）|
@@ -1087,5 +1087,5 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 > **`enable_auth=false`（guest 模式）**：不启用任何登录。会话列表/历史/Web 历史/生成文件接口
 > （`/api/sessions/`、`/api/session/*/history`、`/api/session/*`、`/api/web-access-logs/`）
 > 回退为改造前的单用户行为——请求以 guest（`uid=NULL`）身份放行、可读写全部无主会话（否则历史会被写入却无法读取）；
-> `/auth/*` 与 `/api/profile/`、`/api/admin/*` 不可用（401）；
+> `/api/profile/`、`/api/admin/*` 不可用（401）；`/auth/*` 属于独立的 authserver，主后端在 guest 模式下不再消费它，但 authserver 进程本身不受该开关控制（要彻底停用需不启动 authserver）；
 > 编辑类**不再**要求 admin，仅由 `enable_edit` 控制。

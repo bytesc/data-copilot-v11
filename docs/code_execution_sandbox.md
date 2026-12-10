@@ -115,7 +115,7 @@ data = {
 # 资源上限
 code_exec:
   timeout: 600        # 总超时秒数（主进程墙钟计时，10 分钟）
-  max_memory_mb: 4096 # 内存上限
+  max_memory_mb: 8192 # 内存上限
   cpu_rate: 120       # CPU 秒数上限
   max_processes: 512  # 进程/线程数上限
   max_file_mb: 64     # 单文件大小上限
@@ -213,7 +213,7 @@ network:
 ## 六、跨平台
 
 - 主流程零平台判断；差异只在 `limits.py` 内。
-- 解释器以 `python -E -s -u` 启动：忽略 `PYTHON*` 环境变量、不加载用户 site-packages、输出无缓冲。
+- 解释器以 `python -E -s -u` 启动：忽略 `PYTHON*` 环境变量、不加载用户 site-packages、输出无缓冲。注意 `-s` 只影响解释器启动时是否自动加入用户 site；父进程仍会把自身 `sys.path` 随 `job.json` 的 `sys_path` 转发给子进程并在子进程恢复（`executor.py` 组装、`runner.py` 的 `_apply_sys_path` 应用），使 `-E -s` 的干净解释器仍能导入与父进程相同的第三方库（含用户 site-packages 路径）。
 - 超时强杀：POSIX 杀进程组（`killpg`，含 MCP stdio 孙进程）；Windows 用 ctypes 的 Job Object
   整树终止（stdlib，无 pywin32），Job 不可用时回退 `taskkill /T /F`。
 - 孤儿防护：POSIX 侧 runner 的看门狗在父进程消失后自杀；Windows 侧靠 Job 的 `KILL_ON_JOB_CLOSE`。

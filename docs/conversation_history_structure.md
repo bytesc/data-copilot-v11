@@ -597,7 +597,7 @@ LLM 输出的 JSON 对象，支持单 action 或多 action。Explore 类（explo
 
 > 实时流程中，前端交互类动作通常只出现在 `action_decision.content` 里（带 `action` 与 `text`），不一定单独产生 `type:"act"` 条目；**从日志重建历史时不会为这类动作补出 `act` 条目，也不会补任何状态标记**。`data_access/observe_log.py` 的 `reconstruct_conversation_history()` 在 `conversation_history` 非空时直接返回它；仅当其为空时，`_rebuild_from_operations()` 才会从 `session_operation_log` 恢复（best-effort）一条 `{"role":"user","type":"question"}` 记录，以及 `api_endpoint == "/api/generate-document/stream/"` 的操作对应的 `{"role":"assistant","type":"document"}` 条目——其余阶段（含前端交互动作）的上下文不再从操作日志恢复。
 >
-> `FRONTEND_ACTIONS` 定义在 `utils/context_trim.py` 与 `utils/front_utils.py`，只含 `ask_question` / `ask_choice` / `summary_and_pause` / `attempt_completion`（**不含** `generate_document`），用途是历史裁剪分类与 `history_to_text` 渲染，与历史重建无关。
+> `FRONTEND_ACTIONS` 定义在 `utils/front_utils.py`（`utils/context_trim.py` 引入复用），只含 `ask_question` / `ask_choice` / `summary_and_pause` / `attempt_completion`（**不含** `generate_document`），用途是历史裁剪分类与 `history_to_text` 渲染，与历史重建无关。
 
 ## observe
 

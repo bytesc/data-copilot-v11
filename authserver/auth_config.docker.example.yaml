@@ -1,18 +1,22 @@
 # ============================================================================
-# auth_config.docker.example.yaml - Docker deployment sample (safe to commit).
+# auth_config.docker.example.yaml - Docker deployment REFERENCE TEMPLATE
+# (safe to commit; NO code reads it).
 # ----------------------------------------------------------------------------
-# This is the config the Docker authserver image is built with: Dockerfile.auth
-# copies this file over authserver/auth_config.yaml INSIDE the image, so
-# building/running the container NEVER reads or modifies your local
-# authserver/auth_config.yaml.
+# This file is a REFERENCE TEMPLATE only: no code ever reads or copies it.
+# Dockerfile.auth packages the authserver directory as-is (COPY authserver/ .),
+# so the image is built from the LOCAL authserver/auth_config.yaml - exactly like
+# a non-Docker run. At build time the Dockerfile rewrites ONLY the DSN host inside
+# the image's copy (`localhost` / `127.0.0.1` -> `host.docker.internal`, the port is
+# kept verbatim); your local authserver/auth_config.yaml is never modified. A
+# non-localhost DSN (a remote auth DB) is left untouched.
 #
-# auth_mysql points at the host-published port of the standalone authdb container
-# (3309) and uses `localhost`; at build time the Dockerfile rewrites ONLY the
-# host part `localhost` -> `host.docker.internal` (the port is kept verbatim).
-#
-# To customize the Docker deployment, edit THIS file (not authserver/auth_config.yaml)
-# and rebuild the auth image:
+# To use it: copy it over the real config, edit it there, then rebuild the auth image.
+#   copy authserver\auth_config.docker.example.yaml authserver\auth_config.yaml   # Windows
+#   cp   authserver/auth_config.docker.example.yaml authserver/auth_config.yaml   # macOS / Linux
 #   docker compose -f docker/docker-compose.auth.yml -p dc-auth up -d --build
+#
+# auth_mysql below uses the host-published port of the standalone authdb container
+# (3309); the build-time rewrite turns `localhost` into `host.docker.internal`.
 # ============================================================================
 
 # authserver configuration

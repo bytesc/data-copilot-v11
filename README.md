@@ -1,4 +1,4 @@
-# Data Copilot v10
+# Data Copilot v11
 
 ✨ **基于代码生成的多智能体数据分析平台**
 
@@ -49,7 +49,7 @@
 3. **ACT（执行）**：执行所选动作——生成并执行代码、查询数据库、绘制图表、搜索网页等
 4. **OBSERVE（审查）**：LLM 审查执行结果，更新任务列表，处理错误，决定继续或终止
 
-![](./readme_img/flow-v10.png)
+![](./readme_img/flow-v11.png)
 
 ### 组件架构
 
@@ -80,7 +80,7 @@
 
 ### 工具函数
 
-以下为 `agent/tools/get_function_info.py` 的 `FUNCTION_DICT` 实际暴露给 LLM 的函数（`search_web`、`fetch_webpage` 等已在字典中被注释禁用）：
+以下为 `agent/tools/get_function_info.py` 的 `FUNCTION_DICT` 实际暴露给 LLM 的函数（`search_web`、`fetch_webpage` 等已在字典中被注释禁用；`exe_mcp` 仅在 `enable_mcp=true` 时注册，默认不暴露）：
 
 | 函数 | 功能 |
 |------|------|
@@ -130,7 +130,7 @@ pip install -r requirement.txt
 
 ### 初始化系统数据库
 
-`init.sql` 包含各系统表的 `CREATE TABLE` 语句（不创建数据库）以及 4 条 `brief_info` 初始化 `INSERT` 语句，需在 `config/config.yaml` 里 `mysql_sys` 指定的系统库中执行，例如 `data_copilot_v11_land_sys`。注意 `init.sql` 本身不建库，需先创建该库，再用库名把表建到其中（否则会报 `No database selected`）：
+`init.sql` 包含各系统表的 `CREATE TABLE` 语句（不创建数据库）以及 1 条 `brief_info` 初始化 `INSERT` 语句（一次插入 4 行），需在 `config/config.yaml` 里 `mysql_sys` 指定的系统库中执行，例如 `data_copilot_v11_land_sys`。注意 `init.sql` 本身不建库，需先创建该库，再用库名把表建到其中（否则会报 `No database selected`）：
 
 ```bash
 # 1) 创建系统库（库名需与 config/config.yaml 的 mysql_sys 一致）
@@ -247,6 +247,8 @@ JSON `POST/PUT/PATCH` 请求**必须**使用 `{meta, data}` 信封（模型调�
 VITE_API_BASE=/api
 # 仅 npm run dev 的 Vite 反向代理目标；非 VITE_ 前缀，不注入客户端产物
 DEV_PROXY_TARGET=http://127.0.0.1:8008
+# 仅 npm run dev 时 /auth/* 的反代目标（authserver）；启用鉴权时必填
+DEV_AUTH_TARGET=http://127.0.0.1:9000
 ```
 
 > 前端通过**同源相对地址**访问后端 API，生产由 nginx / front.py 反向代理，无需（也不会）在构建时

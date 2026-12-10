@@ -14,7 +14,15 @@ services:
     volumes:
       # 密钥与共享凭证持久化到宿主机（两者都在 .gitignore 中）。
       - ../authserver/keys:/app/authserver/keys
-      - ../authserver/auth_service_token.txt:/app/authserver/auth_service_token.txt:ro
+      # create_host_path: false —— 凭证文件缺失时 up 直接报错（bind source path
+      # does not exist），而不是像默认行为那样在宿主机静默创建一个同名目录（那会
+      # 导致后续即使补上文件也挂载不对，必须先删掉该目录）。
+      - type: bind
+        source: ../authserver/auth_service_token.txt
+        target: /app/authserver/auth_service_token.txt
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       - PYTHONUNBUFFERED=1
     # 让容器内能用 host.docker.internal 访问宿主机上的鉴权库（只对 localhost DSN 生效）。

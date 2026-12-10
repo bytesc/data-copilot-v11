@@ -51,7 +51,8 @@ auth_mysql: "mysql+pymysql://root:123456@localhost:3309/data_copilot_v11_land_au
 ```
 
 构建时只把主机名 `localhost` 换写成 `host.docker.internal`（端口沿用配置里的值）；auth 的
-`127.0.0.1:9000` 同样换成 `host.docker.internal:9000`。库地址（querydb 3307 / sysdb 3308 / authdb 3309）
+`auth.base_url` / `auth.jwks_url` 里的 loopback 主机同样换成 `host.docker.internal`（端口照抄，
+与具体端口无关，改 authserver 端口无需动 `Dockerfile.backend`）。库地址（querydb 3307 / sysdb 3308 / authdb 3309）
 就是三个库容器的宿主发布端口。
 
 - **改了配置就要重建镜像**：`config.yaml` / `auth_config.yaml` 是构建时打进镜像的（非挂载），改后 `--build`。
@@ -111,7 +112,8 @@ auth:
   service_token_file: "auth_service_token.txt"
 ```
 
-> 后端镜像构建时会把 `127.0.0.1:9000` 改写为 `host.docker.internal:9000`（authserver 的宿主发布端口）。
+> 后端镜像构建时会把 `auth.base_url` / `auth.jwks_url` 里的 loopback 主机名改写为 `host.docker.internal`
+> （端口沿用配置里的值，即 authserver 的宿主发布端口，默认 9000；改 authserver 端口无需动 `Dockerfile.backend`）。
 
 非容器启动（用本地 `authserver/auth_config.yaml`，端口仍写你的库地址，如 3306）：
 
@@ -164,6 +166,10 @@ docker compose -f docker/docker-compose.frontend.yml -p dc-frontend down
 > 首次 `build` 前准备共享凭证：根目录 `auth_service_token.txt` 与 `authserver/auth_service_token.txt`，**内容一致**；
 > `authserver/keys/` 会以卷持久化到宿主机（首启自动生成密钥）。前端 nginx 将 `/auth/` 反代到 `host.docker.internal:9000`，
 > 其余 `/api/`、`/upload-*`、`/tmp_imgs/` 反代到 `host.docker.internal:8008`。
+>
+> 两个凭证文件以 `create_host_path: false` 的只读 bind mount 挂入容器：**文件缺失时 `up` 会直接报错**
+> （`bind source path does not exist`），不会像默认行为那样在宿主机静默创建一个同名**目录**。若你曾用旧配置启动过、
+> 宿主机已存在名为 `auth_service_token.txt` 的目录，请先删掉该目录、放入真正的文件，再重新 `up`。
 
 **不改端口（默认）** —— 各 compose 文件与 `docker/nginx.conf` 用现有默认值，不用改：
 
@@ -306,6 +312,7 @@ mysql -u root -p -e "CREATE USER IF NOT EXISTS 'readonly'@'%' IDENTIFIED BY '123
 | 登录/编辑接口返回 401（`code: unauthorized`） | 未携带或 token 失效。确认已登录；主后端能否访问 `auth.jwks_url`；token 是否过期（access 15min，会自动刷新） |
 | 编辑类接口返回 403（`code: forbidden`） | 当前账号不是 admin。用 admin 登录；`enable_edit` 总开关也须为 true |
 | 用户管理接口返回 503 / `Auth service is not configured` | 示例 config 的 `auth.base_url` 或 `auth_service_token_file` 缺失/不符；确认 authserver 容器已起（9000 已发布）、两端 service token 内容一致 |
+| 容器 `up` 报 `bind source path does not exist`，或宿主机出现 `auth_service_token.txt` 目录 | 共享凭证文件未放置。放好根目录 `auth_service_token.txt` 与 `authserver/auth_service_token.txt`（内容一致）；若宿主机已存在同名**目录**，先删除该目录再重试（挂载已设 `create_host_path: false`，缺失时直接报错而非建目录） |
 | authserver 连不上鉴权库 | 确认 authdb 容器已起且 3309 已发布；`authserver/auth_config.yaml` 的 `auth_mysql` 端口写 3309；authserver 容器能解析 `host.docker.internal` |
 | authserver 启动报 `Unknown database` | 正常情况下 authserver 会**自动建库**；仅当该账号无 `CREATE DATABASE` 权限时才需手动 `CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`（Docker 由 `docker-init.authdb.sql` 建） |
 | authserver 退出 / 复用旧 admin 口令 | 删掉 `authserver/keys/` 会换密钥（旧 token 全失效）；忘记 admin 口令可清空 `auth_user` 表后重启，按 `bootstrap_admin` 重建 |

@@ -35,7 +35,7 @@ flowchart LR
   NG --> SYS
   AUTH --> ADB
   SYS --> SDB
-  SYS -.->|"启动拉取 JWKS 验签"| AUTH
+  SYS -.->|"首次验签时拉取 JWKS 并缓存"| AUTH
   SYS -.->|"service token 调 /auth/internal/*"| AUTH
   ADB -. "uid（跨库/跨主机，无外键、不 JOIN）" .- SDB
 ```
@@ -85,7 +85,7 @@ flowchart LR
 - **claims**：`iss`、`aud`、`sub`(uid)、`username`、`role`、`tv`(token_version)、`iat`、`exp`、`jti`。
   **敏感字段（email）不进 JWT**。
 - **公钥分发**：`GET /auth/.well-known/jwks.json`（含 `kid`）；主后端缓存 JWKS，按 `kid` 选键。
-- **吊销**：停用/改密/改角色使 `token_version+1`；主后端对**编辑类**请求缓存 45s 校验
+- **吊销**：停用/改密使 `token_version+1`（角色在创建时固定、不可更改，故不构成吊销触发）；主后端对**编辑类**请求缓存 45s 校验
   `token_version`/`status`。authserver 不可达时 fail-open（签名已验，风险由短 TTL 兜底）。
 - **登录限流**：连续失败 N 次（authserver 配置）锁定一段时间。
 - **注册限流**：按客户端 IP 限制单位时间内的注册次数。经 `front.py`/nginx 反代时，
@@ -173,7 +173,8 @@ python main.py                                                        # :8008
 
 - authserver 首启：生成 RS256 密钥 → 建鉴权库（缺失时）→ 建表 → 种子 admin（首登强制改密）。
 - Docker：`docker/docker-compose.auth.yml` 单独跑 `auth` 容器、前端 `nginx` 将 `/auth/` 反代到
-  `host.docker.internal:9000`；后端镜像构建时把 `auth.*127.0.0.1:9000` 改写为 `host.docker.internal:9000`。
+  `host.docker.internal:9000`；后端镜像构建时把 `auth.base_url` / `auth.jwks_url` 里的 loopback 主机
+  改写为 `host.docker.internal`（端口照抄，改 authserver 端口无需动 `Dockerfile.backend`）。
 - 回退：`enable_auth: false` 后重启主后端。
 
 ---

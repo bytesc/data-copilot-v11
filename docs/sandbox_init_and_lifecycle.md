@@ -134,8 +134,12 @@ def _current_llm_selection():
 def _iter_items(code):
     cfg = _config()
     job = {"code": code, "project_root": str(_PROJECT_ROOT),
+           # 转发父进程的模块搜索路径，使 -E -s 的干净子进程仍能导入同样的第三方库
+           "sys_path": [path for path in sys.path if path],
            "max_df_rows": cfg["max_df_rows"], "max_line_mb": cfg["max_line_mb"],
            "llm_selection": _current_llm_selection(),
+           # 运行期文件/网络白名单，供子进程 guard.py 安装 audit hook
+           "guard": _guard_config(),
            "limits": {"max_memory_mb": ..., "cpu_seconds": ...,
                       "max_processes": ..., "max_file_mb": ...}}
 ```

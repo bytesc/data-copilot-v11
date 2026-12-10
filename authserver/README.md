@@ -20,6 +20,7 @@ authserver/
 ├── db.py                # auth 库引擎与表结构
 ├── security.py          # 密钥、口令哈希、JWT 签发/校验、JWKS
 ├── auth_config.example.yaml  # 配置模板（占位符；可提交）
+├── auth_config.docker.example.yaml  # Docker 场景的配置参考
 ├── auth_config.yaml     # 本地真实配置（含 auth 库 DSN；已 .gitignore，勿提交）
 ├── requirements.txt
 ├── keys/                # RS256 密钥对（首次启动自动生成；.gitignore）

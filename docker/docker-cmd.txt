@@ -60,7 +60,8 @@
 #   a) 参考 Docker 示例改好项目配置（Docker 用这两份，构建时打进镜像）：
 #      config/config.yaml            ← 参考 config/config.docker.example.yaml（库端口 3307/3308、auth 9000）
 #      authserver/auth_config.yaml   ← 参考 authserver/auth_config.docker.example.yaml（库端口 3309）
-#   b) 准备共享凭证（两文件内容一致，均已在 .gitignore 中）：
+#   b) 准备共享凭证（两文件内容一致，均已在 .gitignore 中；必须在首次 up 前放置，
+#      否则容器启动会报 bind source path does not exist —— 凭证以 create_host_path:false 挂载）：
 #      根目录 auth_service_token.txt 与 authserver/auth_service_token.txt
 
 # 1) 启动 3 个数据库（各自独立，先起库；各自项目名便于管理）

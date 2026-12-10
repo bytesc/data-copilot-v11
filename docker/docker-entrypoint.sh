@@ -17,7 +17,12 @@ print('{}:{}/{}'.format(url.host, url.port, url.database))
 ")
 
 echo "Waiting for MySQL to be ready: $DB_TARGET"
-until python -c "
+# Self-contained wait loop: it retries the connection internally and only exits on
+# success, so no outer `until` loop is needed. stderr is intentionally NOT discarded
+# (the previous `2>/dev/null` hid a genuine startup error, e.g. an unreadable/invalid
+# config, turning it into an endless silent wait). A real error now surfaces in the
+# logs and fails the container fast; transient "DB not up yet" is absorbed here.
+python -c "
 import time
 import sqlalchemy
 from sqlalchemy import text
@@ -31,18 +36,12 @@ while True:
         break
     except Exception:
         time.sleep(2)
-" 2>/dev/null; do
-    sleep 2
-done
+"
 
 echo "Starting backend..."
 
-# 确保静态文件目录存在
-STATIC_FOLDER=$(python -c "
-from config.get_config import config_data
-print(config_data.get('static_folder', 'tmp_imgs'))
-")
-mkdir -p "/app/$STATIC_FOLDER"
+# 确保静态文件目录存在。目录名在代码中硬编码为 tmp_imgs（config.yaml 不支持配置）。
+mkdir -p /app/tmp_imgs
 
 cd /app
 python main.py

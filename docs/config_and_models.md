@@ -111,6 +111,8 @@ llm_tph_limit: 1000000         # 每小时允许的 token 数（enable_llm_tph_l
 enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（每次沙箱启动/每次拒绝，含时间戳与 session_id）
 ```
 
+> 下列示例中的取值（如 `enable_mcp`、`enable_target_knowledge`、`max_steps`、`enable_llm_tph_limit`、`image_downsample`、`llm_models` 清单等）仅为**示例**，实际以仓库中的 `config/config.yaml` 为准（如已启用的模型数量、`image_downsample` 档位等可能与示例不同）。
+
 > 图片能力需以模型供应商实际支持为准。当前仓库配置中 `deepseek-v4.1-flash`、`glm-5.3-flash`、`glm-5.3-flashx` 已开启 `supports_images: true`；`deepseek-v4-flash` 为 `false`。
 
 ### 多模态图片降采样（`image_downsample` / `image_max_dimension`）
@@ -158,7 +160,7 @@ enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（�
 - **`enable_auth=false`**：主后端不验签、`/api/profile` 与 `/api/admin/*` 不可用（401），编辑类仅受 `enable_edit` 控制——用于回退。
 - **`allow_guest`（默认 `true`）**：`false` 时**强制登录**——所有 chat/查询/上传接口都要求有效 token（游客 `401` `code: login_required`），仅 `/api/config`、`/api/models/` 保持公开供前端启动并跳转 `/login`；`enable_auth=false` 时该项无效（此时人人都是 guest）。
 - **校验**：`enable_auth=true` 时 `auth.jwks_url`/`issuer`/`audience`/`service_token_file` 缺失会**中止启动**（`config/get_config.py`）。`auth.base_url` **不在该必填校验内**（缺失不会中止启动），但主后端据此向 authserver 发起内部调用（`/api/admin/*` 用户管理聚合），缺失时相关接口运行期返回 `503`，故 `enable_auth=true` 时仍应配置。
-- **吊销**：停用/改密/改角色使 `token_version+1`；主后端对编辑类请求缓存 45s 校验 `token_version`/`status`，authserver 不可达时 fail-open（token 密钥仍已验签，风险由短 TTL 兜底）。
+- **吊销**：停用/改密使 `token_version+1`（角色在创建时固定、不可更改，故不构成吊销触发）；主后端对编辑类请求缓存 45s 校验 `token_version`/`status`，authserver 不可达时 fail-open（token 密钥仍已验签，风险由短 TTL 兜底）。
 - **authserver 自身配置**：独立文件 `authserver/auth_config.yaml`（含 `auth_mysql`、`jwt.*`、`bootstrap_admin`、`login_max_failures`），详见 [`authserver/README.md`](../authserver/README.md)。
 
 ### LLM 代码执行沙箱 `config/sandbox.yaml`
@@ -169,7 +171,7 @@ enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（�
 ```yaml
 code_exec:            # 资源上限
   timeout: 600        # 总超时秒数
-  max_memory_mb: 4096 # 内存上限（POSIX RLIMIT_AS / Windows Job Object）
+  max_memory_mb: 8192 # 内存上限（POSIX RLIMIT_AS / Windows Job Object）
   cpu_rate: 120       # CPU 秒上限（POSIX RLIMIT_CPU）
   max_processes: 512  # 进程/线程上限（POSIX RLIMIT_NPROC）
   max_file_mb: 64     # 单文件大小上限（POSIX RLIMIT_FSIZE）
@@ -444,11 +446,19 @@ JSON `POST/PUT/PATCH` 的 HTTP 请求体**必须**使用 `{meta, data}` 信封�
 ## 5. 数据库日志表结构
 
 > **`uid` 归属列**：启用鉴权（`enable_auth=true`）后，下列用户/会话日志表在 `session_id` 之后
-> 均带一列 `uid VARCHAR(36)`（并建索引），由请求级上下文（`utils/request_context.py`，中间件从
+> 均带一列 `uid VARCHAR(36)`，由请求级上下文（`utils/request_context.py`，中间件从
 > token 解析）自动写入当前登录用户；匿名/游客与旧数据为 `NULL`。它既**记录主人**，也参与
 > 会话/日志的可见性控制：会话列表、删除/恢复与 Web 历史**需登录**并按 `uid` 过滤（普通用户仅见
 > 自己的）；按 `session_id` 读取单会话/文件时，登录用户仅能读自己的，游客仅能读 `uid=NULL`
 > 的游客会话。详见 [`auth.md`](auth.md) §5 与 [`api.md`](api.md) §11。
+>
+> **`uid` 索引说明**：只有 `session_operation_log`、`observe_session_log` 在 `init.sql` /
+> `docker/docker-init.sysdb.sql` 中建了 `idx_uid` 索引（会话列表、删除/恢复等按 `uid` 过滤的查询实际用到）。
+> `report_generation_log`、`llm_log`、`web_access_log` 的 `uid` 列**未在这两个初始化脚本中建索引**
+> ——仅当表由 SQLAlchemy 全新建表时，模型里的 `index=True` 才会生成索引，而 `main.py` 的
+> `create_all` 对已存在的表是空操作；这三张表当前的查询也不按 `uid` 过滤（`llm_log` 按
+> `created_at`/`session_id`，`report_generation_log` 按 `session_id`，`web_access_log` 列表虽支持按
+> `uid` 过滤但走 `created_at` 倒序扫描）。
 
 ### session_operation_log — 操作日志
 

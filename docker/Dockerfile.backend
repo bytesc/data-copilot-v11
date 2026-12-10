@@ -18,17 +18,21 @@ COPY . .
 # host-published port). Explicit non-localhost DSNs (an external / remote MySQL)
 # are left untouched. config/config.yaml remains the single source of truth at
 # runtime (no env).
+#
+# The auth integration points at the published authserver on the Docker host
+# (its own independent container). Rewrite the loopback host in `auth.base_url`
+# and `auth.jwks_url` to `host.docker.internal` the same way. The PORT is kept
+# verbatim from config.yaml, so changing the authserver port never requires
+# touching this Dockerfile (previously this line hard-coded `:9000`, so a
+# non-default authserver port silently left the in-image auth URLs pointing at
+# the container's own loopback). The rewrite is scoped to those two keys so
+# browser-facing URLs such as `static_path` are never altered, and non-loopback
+# (remote) auth URLs are left untouched.
 RUN sed -i -E \
     -e 's#@(localhost|127[.]0[.]0[.]1):#@host.docker.internal:#g' \
     -e 's#@(localhost|127[.]0[.]0[.]1)/#@host.docker.internal/#g' \
+    -e '/^[[:space:]]*(base_url|jwks_url)[[:space:]]*:/ s#(https?://)(localhost|127[.]0[.]0[.]1)(:[0-9]+)?#\1host.docker.internal\3#g' \
     config/config.yaml
-
-# Point the auth integration at the published authserver on the Docker host
-# (the authserver runs as its own independent container). Inside a container the
-# authserver is reached through its host-published port, so rewrite the loopback
-# host to `host.docker.internal` (port kept verbatim from config.yaml).
-# (JWKS/base_url default to 127.0.0.1:9000 in config.yaml for non-Docker runs.)
-RUN sed -i -E 's#(https?://)(localhost|127[.]0[.]0[.]1):9000#\1host.docker.internal:9000#g' config/config.yaml
 
 EXPOSE 8008
 
