@@ -10,8 +10,8 @@ Think → Action → Act(generate_and_execute) → Code Generation → Code Exec
 
 - **Think / Action 阶段**：LLM 看到的函数信息来自 `BRIEF_INFO`（`agent/tools/base_knowledge/get_base_knowledge.py`）——其中的 "Function Brief" 是一段由代码维护的能力概览（不含具体签名），"Custom Function Brief" 来自 `custom_func_brief.md` / DB。
 - **Act 阶段**：`explore_functions` 用 `get_func_catalog_markdown()` 生成函数目录供 LLM 选择函数（该函数定义在 `agent/tools/search_func.py`，在 `agent/act.py` 中调用）；选中的函数写入 blackboard 的 `functions.selected_functions` 区域，并连同 `selected_fields` 一起传给 `agent.py` 中的 `generate_and_execute_stream()`。
-- **Code Generation 阶段**：`agent.py` 中的 `get_cot_code_prompt()` 从 blackboard 读取 `functions.selected_functions`，把选中函数的**完整 docstring** 注入 LLM prompt（`agent.py:172-173`），LLM 生成带 `def func():` 的 Python 代码。
-- **Code Execution 阶段**：`code_executor.py` 默认把代码交给一次性沙箱子进程执行（`enable_code_sandbox=true`，真正的 `exec` 在 `agent/tools/copilot/utils/sandbox/runner.py` 的白名单命名空间中进行）；设为 `false` 时才回退到主进程内直接 `exec`（`_execute_in_process`）。两条路径下，`agent.py` 都只注入**模块级** import（`IMPORTANT_MODULE` / `THIRD_MODULE`）。**工具函数本身不靠 import 注入**——执行命名空间已预绑定全部 `FUNCTION_DICT` 函数，生成代码直接调用函数名即可（见 [docs/code_execution_sandbox.md](code_execution_sandbox.md)）。
+- **Code Generation 阶段**：`agent.py` 中的 `get_cot_code_prompt()` 从 blackboard 读取 `functions.selected_functions`，把选中函数的**完整 docstring** 注入 LLM prompt，LLM 生成带 `def func():` 的 Python 代码。
+- **Code Execution 阶段**：函数如何变得可调用（无需写 import）见步骤 2c；模块级 import 注入见步骤 5；沙箱机制详见 [docs/code_execution_sandbox.md](code_execution_sandbox.md)。
 
 ## 步骤概览
 
@@ -23,7 +23,7 @@ Think → Action → Act(generate_and_execute) → Code Generation → Code Exec
 | 4 | `agent/tools/get_function_info.py` | 添加到 `IMPORTANT_FUNC`（可选） |
 | 5 | `agent/agent.py`（可选） | 仅当**生成的代码本身**需要直接使用某模块时，才更新模块级 import 注入（`IMPORTANT_MODULE` / `THIRD_MODULE`），并同步 `policy.py` |
 
-> 注册进 `FUNCTION_DICT`（步骤 2）即可让函数在生成代码中可用，无需在任何地方写 import；步骤 3–5 均为可选。
+> 注册方法见步骤 2，注册后即可在生成代码中直接调用；步骤 3–5 均为可选。
 
 ## 详细步骤
 
@@ -44,6 +44,7 @@ def my_new_function(param1: str, param2: int = 10) -> pd.DataFrame:
 
     Returns:
     - pd.DataFrame: 处理后的数据。
+    returns None in case of error
 
     Example:
     ```python
@@ -105,7 +106,7 @@ _CORE_CATEGORIES = {
 }
 ```
 
-> 定义在 `custom_tools_def.py` 的函数无需在此登记：`_get_func_categories()` 会把 `CUSTOM_FUNC_NAMES`（由函数 `__module__` 推导）中未出现在核心分类里的函数自动归入 `Custom` 分类。分类列表中不在 `FUNCTION_DICT` 里的名字会被跳过、不留空标题（如 `exe_mcp` 仅在 `enable_mcp=true` 时才出现在目录中）。该分类与 `/api/tools/custom-functions` 接口（只列出 `CUSTOM_FUNC_NAMES` 中的函数）一致。
+> 定义在 `custom_tools_def.py` 的函数无需在此登记：`_get_func_categories()` 会把 `CUSTOM_FUNC_NAMES`（由函数 `__module__` 推导）中未出现在核心分类里的函数自动归入 `Custom` 分类。既不在核心分类、又非自定义的核心函数会归入 `Other` 分类。分类列表中不在 `FUNCTION_DICT` 里的名字会被跳过、不留空标题（如 `exe_mcp` 仅在 `enable_mcp=true` 时才出现在目录中）。此 `Custom` 分类的函数集合与 `/api/tools/custom-functions` 接口返回的列表一致（该接口只列出 `CUSTOM_FUNC_NAMES` 中的函数）。
 
 ### 4. `agent/tools/get_function_info.py` — 设为重要函数（可选）
 
@@ -117,20 +118,18 @@ IMPORTANT_FUNC = ["load_data", "get_save_image_path", "my_new_function"]
 
 > `IMPORTANT_FUNC` 中的函数始终被包含在 `function_set` 中，即使 LLM 没有明确选择它们。
 
-### 5. `agent/agent.py` — 检查 prompt 与模块级 import 注入（通常无需修改）
+### 5. `agent/agent.py` — 模块级 import 注入（通常无需修改）
 
 新函数**自身的依赖**（例如它内部 `import requests`、`import scipy`）由定义它的模块（`tools_def.py` / `custom_tools_def.py`）顶部的 import 承担，**不需要**改 `agent.py`。
 
 只有当**生成的代码（LLM 写的代码）本身需要直接使用某个模块**时，才需要改两处：
 
-- **a)** 在 `agent/agent.py` 中把 import 行加入 `IMPORTANT_MODULE`（标准库，缺省仅 `import math`）或 `THIRD_MODULE`（第三方及常用库，见 `agent.py:66-77`）；系统会把这两组 import 行注入生成代码（`agent.py:459-460`）。
-- **b)** 把该模块的根名（如 `scipy`）加入 `agent/tools/copilot/utils/sandbox/policy.py` 的 `ALLOWED_MODULE_ROOTS`。注入发生在沙箱校验之前（`agent.py:459-460` → `execute_in_sandbox` → `policy.validate`），只改 `agent.py` 而不改 `policy.py`，注入的 `import X` 会被判为 `policy_violation` 而**拒绝执行**；`agent.py:83-94` 仅在启动时打印 drift 警告，不会兜底。
+- **a)** 在 `agent/agent.py` 中把 import 行加入 `IMPORTANT_MODULE`（标准库，缺省仅 `import math`）或 `THIRD_MODULE`（第三方及常用库）；系统会把这两组 import 行注入生成代码。
+- **b)** 把该模块的根名（如 `scipy`）加入 `agent/tools/copilot/utils/sandbox/policy.py` 的 `ALLOWED_MODULE_ROOTS`。注入发生在沙箱校验之前（代码注入 → `execute_in_sandbox` → `policy.validate`），只改 `agent.py` 而不改 `policy.py`，注入的 `import X` 会被判为 `policy_violation` 而**拒绝执行**；`agent.py` 的启动 drift 检查只打印警告，不会兜底。
 
-> 网络类模块（`requests`、`urllib`、`socket` 等）对生成代码是**禁止**的（`policy.py:20-49`）；生成代码需要联网时应通过自定义函数封装。
+> 网络类模块（`requests`、`urllib`、`socket` 等）对生成代码是**禁止**的；生成代码需要联网时应通过自定义函数封装。
 
-- **函数需要数据库上下文**：如果函数涉及数据库查询，检查 `agent/agent.py` 中 `get_cot_code_prompt()` 的数据库上下文注入逻辑。
-
-## 自定义函数的资源访问方式（LLM / 数据 / 网页 / 文件）
+## 自定义函数的资源访问方式（LLM / 数据 / 网页）
 
 自定义函数运行在沙箱子进程里，访问外部资源主要涉及 LLM、数据库、网络三类，另有受限的本地文件读写。下面给出各自的推荐写法（导入路径与 `agent/tools/custom_tools_def.py`、`agent/tools/map/` 等现有代码一致，可直接照抄）：
 
@@ -159,11 +158,11 @@ def ask_llm(question: str) -> str:
 
 > 也可直接 `llm.chat.completions.create(model=..., messages=[...], extra_body=get_extra_body(...))`，见 `agent/tools/copilot/utils/call_llm_test.py` 的 `call_llm`。
 
-**2) 数据 —— 用只读引擎 `read_only_engine`。** 只读 SQL 直接编写即可（写操作由只读账号兜底、会失败）：
+**2) 数据 —— 用只读引擎 `read_only_engine`。** 只读 SQL 直接编写即可（已配置 `mysql_readonly` 时，写操作由只读账号拒绝；未配置时回退特权引擎、不保证只读，见下方说明）：
 
 ```python
 import pandas as pd
-from .tools_def import read_only_engine     # 沙箱内只提供只读账号
+from .tools_def import read_only_engine     # 已配置 mysql_readonly 时为只读账号，否则回退特权引擎
 
 def query_data(sql: str) -> pd.DataFrame:
     """
@@ -177,10 +176,14 @@ def query_data(sql: str) -> pd.DataFrame:
     Returns:
     - pd.DataFrame: 查询结果。
     """
-    return pd.read_sql(sql, read_only_engine)
+    with read_only_engine.connect() as conn:
+        result = conn.exec_driver_sql(sql)
+        return pd.DataFrame(result.fetchall(), columns=list(result.keys()))
 ```
 
-> 前提是已配置 `mysql_readonly`；未配置时 `read_only_engine` 为 `None`（`agent/tools/tools_def.py:33-59`），此时应改用 `exe_sql`（会抛出明确的 `RuntimeError`）。`read_only_engine` 与 `exe_sql` 共用同一只读引擎及查询超时设置。
+> 用 `conn.exec_driver_sql(sql)` 而不是 `pd.read_sql(sql, engine)`：SQL 文本里的 `:xxx`（如 JSON 内容）会被误当绑定参数而报错（同 `read_db.execute_select`）。
+
+> 前提是已配置 `mysql_readonly`：此时 `read_only_engine` 是只读账号，与 `exe_sql` 共用同一只读引擎及查询超时设置。未配置时 `read_only_engine` 回退为特权引擎 `engine`（见 `agent/tools/tools_def.py`），写操作不会失败，不能当作只读使用；而 `exe_sql` 依赖的 `read_engine` 此时为 `None`，会直接抛出明确的 `RuntimeError`（见 `agent/tools/copilot/utils/read_db.py`）。二者行为不同。
 
 **3) 网页 —— 用 `requests`，但目标域名必须在 `config/sandbox.yaml` 的 `allow_hosts` 里：**
 
@@ -225,8 +228,8 @@ network:
 
 > 说明：
 > - docstring 以换行开头，故 `splitlines()` 的第 0 项是空行，`[1:4]` 取到的是「第 1 个内容行（签名）+ 第 2 个内容行（描述）+ 第 3 个内容行」，共 3 行。
-> - `get_func_summary_for_agent`（`search_func.py:69`，用 `splitlines()[3]`）当前**没有任何调用方**，其"函数摘要表 / Purpose 列"不是活跃渲染路径；若将来启用，第 3 个内容行会作为 Purpose。
-> - `FUNCTION_DESCRIPTION` 曾被 `get_function_prompt` 用于"LLM 选函数"，但该入口当前无调用方（唯一调用点用 `use_all_functions=True`，`agent.py:178`）；现在的选函数走上面的"函数目录"。
+> - `get_func_summary_for_agent`（`search_func.py`，用 `splitlines()[3]`）当前**没有任何调用方**，其"函数摘要表 / Purpose 列"不是活跃渲染路径；若将来启用，第 3 个内容行会作为 Purpose。
+> - `FUNCTION_DESCRIPTION` 曾被 `get_function_prompt` 用于"LLM 选函数"，但该入口当前无调用方（唯一调用点 `agent.py` 的 `get_function_info()` 用 `use_all_functions=True`）；现在的选函数走上面的"函数目录"。
 > - `get_function_info(brief=True)` 用 `splitlines()[:3]`（空行 + 签名 + 描述），是可选分支，默认未启用。
 
 以 `exe_sql` 为例（它没有额外的补充行，故第 3 个内容行就是 Returns 行）：
