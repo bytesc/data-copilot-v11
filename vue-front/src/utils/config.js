@@ -1,4 +1,5 @@
 import { reactive, watch } from 'vue'
+import { ensureFreshToken } from './auth.js'
 
 export const configState = reactive({
   enable_mcp: true,
@@ -174,6 +175,12 @@ export async function loadConfig() {
   _loadPromise = (async () => {
     configState._loaded = true
     try {
+      // ``/api/config`` derives role/is_admin/enable_edit from the caller's
+      // access token. If that token is missing or expired, the backend answers
+      // 200 with the anonymous payload (is_admin=false, enable_edit=false), which
+      // hides the admin-only navigation until the page is reloaded. Refresh the
+      // token first so this one-shot config fetch always sees a valid token.
+      await ensureFreshToken()
       const res = await fetch('/api/config')
       if (res.ok) {
         const cfg = await res.json()

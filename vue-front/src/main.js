@@ -1,7 +1,7 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
-import { configState } from './utils/config.js'
+import { configState, reloadConfig } from './utils/config.js'
 import { markErrorAsNotified } from './utils/errors.js'
 import { notifyError, showErrorToast } from './utils/toast.js'
 import {
@@ -97,6 +97,10 @@ function installFetchErrorInterceptor(nativeFetch) {
         ) {
           const refreshed = await refreshSession()
           if (refreshed) {
+            // The token is valid again; recompute /api/config so a stale
+            // non-admin role/is_admin/enable_edit (from an earlier fetch made
+            // with an expired token) is corrected without a manual reload.
+            reloadConfig()
             const retryHeaders = new Headers(headers)
             retryHeaders.set('Authorization', `Bearer ${getAccessToken()}`)
             const retryOptions = { ...options, headers: retryHeaders }
