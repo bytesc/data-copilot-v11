@@ -368,7 +368,7 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 
 ## LLM 搜索流程
 
-> 说明：早期的 `get_*_db_llm()` 系列（`get_base_knowledge_db_llm` / `get_db_query_guide_db_llm` / `get_doc_guide_db_llm` / `get_code_guide_db_llm` / `get_think_guide_db_llm`）及其事件流封装（`_llm_search_with_ids` / `_build_knowledge_context`）已移除（无任何调用者）；知识检索现由 `explore_*` act 阶段的提示词直接完成，见上文各注入分析。
+> 说明：知识检索由 `explore_*` act 阶段的提示词直接完成，见上文各注入分析。
 
 | 函数 | 说明 |
 |------|------|

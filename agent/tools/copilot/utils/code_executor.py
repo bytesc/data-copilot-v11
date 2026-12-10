@@ -6,6 +6,12 @@ from .sandbox import execute_in_sandbox
 # plt / ...) into THIS module's globals, which ``exec(code, globals(), ...)`` below
 # relies on. Do not remove.
 from agent.tools.tools_def import *  # noqa: F401,F403,E402
+# Same reason, for the custom tools: the star import above only carries
+# ``tools_def``'s own bindings, so without this the in-process fallback cannot see
+# the ``custom_tools_def`` functions (predict_hdb_price / get_*_minimap / ...) that
+# the sandbox path gets from ``FUNCTION_DICT``. Only affects the fallback path
+# (the sandbox path never reads this module's globals).
+from agent.tools.custom_tools_def import *  # noqa: F401,F403,E402
 
 # Imported AFTER the star import: ``tools_def`` also re-exports a ``config_data``
 # (the same object), so this keeps the toggle's source explicit and unshadowed.
