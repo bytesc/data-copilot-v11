@@ -77,7 +77,7 @@ data = {
     "sql_query_timeout":  config_data.get("sql_query_timeout", 0) or 0,  # 子进程只读 engine 的单语句超时（max_execution_time）
     "sql_socket_timeout": config_data.get("sql_socket_timeout"),         # 子进程只读 engine 的 socket 读写超时（未设则子进程取代码默认）
     "static_path":        config_data.get("static_path", ""),            # 图片/CSV 链接前缀
-    "llm_models":         config_data.get("llm_models") or [],           # explain_data / predict_hdb_price 用
+    "llm_models":         config_data.get("llm_models") or [],           # explain_data 及自带 LLM 调用的自定义函数用
 }
 # 写入 workdir/sandbox_config.yaml，路径经 CODE_EXEC_CONFIG 传给子进程
 ```
@@ -87,7 +87,7 @@ data = {
 - `mysql_readonly`：`tools_def` 用它建 `read_engine`；沙箱内被白名单工具使用的数据库访问只有只读这一条。
 - `sql_query_timeout` / `sql_socket_timeout`：子进程内 `tools_def` 建只读 `read_engine` 时读取，分别设 MySQL 单语句超时（`max_execution_time`）与 pymysql socket 读写超时；取值与主进程一致（`sql_socket_timeout` 未设时子进程取其代码默认）。
 - `static_path`：`tools_def` / `custom_tools_def` 拼图片、CSV 的 URL。
-- `llm_models`：`explain_data`、`predict_hdb_price` 在子进程里构造请求参数用（**不含密钥**：子进程不读 key 文件，见下）。
+- `llm_models`：`explain_data` 等自带 LLM 调用的工具在子进程里构造请求参数用（**不含密钥**：子进程不读 key 文件，见下）。
 
 其余配置项不写入该文件：特权库 `mysql`、系统库 `mysql_sys` 在沙箱内不被使用；`enable_*`、
 `server_*`、`code_exec`（现已移至 `config/sandbox.yaml`）等也不被子进程读取。该文件随 workdir
@@ -96,14 +96,14 @@ data = {
 ### 密钥不回传子进程（LLM 代理）
 
 子进程**不再持有 API key**：`runner.py` 在 `exec` 前把 `LLM._get_client` 替换为代理，子进程内
-`explain_data` / `predict_hdb_price` 发起的每次 LLM 调用都被转发给父进程（协议通道的
+`explain_data` 等自带 LLM 调用的工具发起的每次 LLM 调用都被转发给父进程（协议通道的
 `llm_request` 行），父进程用自己内存里的 key 完成真实请求，再把回复经子进程 stdin 的
 `llm_response` 行回传。因此 `agent/utils/llm_access/*.txt` 在子进程内被禁止读取（见 `guard`），
 且不影响这两个工具正常工作。
 
 除最小配置外，本次请求选中的模型 / Depth / Style（以及 use_images）由主进程在 spawn 时读取
 当前上下文，随 `job.json` 的 `llm_selection` 字段传给子进程；子进程在执行前调用
-`apply_request_selection` 还原，使 `explain_data`、`predict_hdb_price` 等自带 LLM 调用的工具
+`apply_request_selection` 还原，使 `explain_data` 等自带 LLM 调用的工具
 与前端选择一致（新进程的 contextvar 会复位为默认，故必须显式传递）。
 
 ## 五、配置项与超限行为（`config/sandbox.yaml`）

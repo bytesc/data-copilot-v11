@@ -139,7 +139,7 @@ enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（�
 
 **DSN 格式**: `mysql+pymysql://用户名:密码@主机:端口/数据库名`
 
-> **只读用户说明**：`mysql_readonly` 用于**所有只读查询**——既包括 `exe_sql` 执行的 SELECT/SHOW，也包括探索类读取（`explore_schema` 的库结构/样例、字段筛选、`plain_chat`、`predict_hdb_price` 等，均通过 `read_only_engine` 走该账号）；建表、改注释、导入等改库功能仍使用 `mysql`。当 `mysql_readonly` 缺失时 `exe_sql` 被禁用（不回退特权账号），但 `read_only_engine` 会回退到主账号 `mysql` 以保证探索类读取仍可用。
+> **只读用户说明**：`mysql_readonly` 用于**所有只读查询**——既包括 `exe_sql` 执行的 SELECT/SHOW，也包括探索类读取（`explore_schema` 的库结构/样例、字段筛选、`plain_chat` 等）以及会发起只读查询的自定义函数，均通过 `read_only_engine` 走该账号；建表、改注释、导入等改库功能仍使用 `mysql`。当 `mysql_readonly` 缺失时 `exe_sql` 被禁用（不回退特权账号），但 `read_only_engine` 会回退到主账号 `mysql` 以保证探索类读取仍可用。
 > 创建只读账号（仅需可 show 表和视图）：
 > ```sql
 > CREATE USER 'readonly'@'%' IDENTIFIED BY '123456';
@@ -572,7 +572,7 @@ created_at   DATETIME      -- 记录时间
 | `python-multipart` | 文件上传 |
 | `pygwalker` | 交互式可视化 |
 | `markdown-pdf` | MD → PDF 转换 |
-| `playwright` | 无头浏览器（`get_streetdirectory_static_map` 截图，需本机安装 Chrome）|
+| `playwright` | 无头浏览器（供需要网页截图的自定义函数使用，需本机安装 Chrome）|
 | `starlette` | FastAPI 底层 |
 
 ---

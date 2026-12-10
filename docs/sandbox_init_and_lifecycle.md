@@ -376,7 +376,7 @@ def _build_namespace():
 # runner.py  _build_namespace（加载工具函数）
     try:
         from agent.tools.get_function_info import FUNCTION_DICT
-        namespace.update(FUNCTION_DICT)              # exe_sql/load_data/explain_data/地图/predict_hdb_price...
+        namespace.update(FUNCTION_DICT)              # 绑定 FUNCTION_DICT 全部工具函数（核心 + 自定义）
     except Exception as exc:
         _emit({"t": "error", "kind": "environment_error", "msg": f"failed to load tool functions: {exc}"})
     try:
@@ -418,7 +418,7 @@ llm = get_llm_dynamic()                # DynamicLLM 代理；首次调用才解�
 ```
 
 > `create_engine()` 只建对象，**不立即开数据库连接**；真正的 LLM `OpenAI` client 在
-> **首次调用**文本（`llm_data_explanation` / `predict_hdb_price`）时才在
+> **首次调用**文本（如 `explain_data` 等自带 LLM 调用的工具）时才在
 > `LLM._get_client`（`LLM.py`）里创建。
 
 ### 4.3 `exec` 与迭代

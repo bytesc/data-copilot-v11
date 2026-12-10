@@ -56,7 +56,7 @@
 | 组件 | 说明 |
 |------|------|
 | **LLM 主干** | 支持 DeepSeek、Qwen、GLM、GPT-4o 等，通过 OpenAI 兼容接口接入 |
-| **函数图谱** | 预定义工具函数（SQL 查询、图表绘制、数据分析、地图/地理查询、HDB 预测等），LLM 动态选择组合 |
+| **函数图谱** | 内置核心工具 + 可插拔的自定义函数（custom functions，按部署自定义增删），LLM 动态选择组合 |
 | **知识库** | 多源知识：业务规则（DB + 文件）、查询指南、思维策略、代码范例、数据库摘要 |
 | **代码引擎** | 生成 Python 代码 → 一次性隔离沙箱子进程执行（默认，`enable_code_sandbox`）→ 结果流式返回 |
 | **数据库层** | 用户数据 DB（MySQL）+ 系统 DB（会话日志、知识库、操作审计、`user_profile`）+ 鉴权 DB（敏感身份信息，独立 authserver） |
@@ -80,7 +80,9 @@
 
 ### 工具函数
 
-以下为 `agent/tools/get_function_info.py` 的 `FUNCTION_DICT` 实际暴露给 LLM 的函数（`search_web`、`fetch_webpage` 等已在字典中被注释禁用；`exe_mcp` 仅在 `enable_mcp=true` 时注册，默认不暴露）：
+工具函数以**可插拔的函数目录**形式暴露给 LLM：注册表为 `agent/tools/get_function_info.py` 的 `FUNCTION_DICT`，LLM 在生成代码时动态选择组合；同一目录也用于 `explore_functions` 目录与沙箱执行命名空间的函数绑定。
+
+**内置核心工具**（框架自带，随功能开关启用/停用）：
 
 | 函数 | 功能 |
 |------|------|
@@ -88,13 +90,11 @@
 | `explain_data(question, data, col_explanation=None)` | 对传入的 DataFrame 按自然语言问题输出分析说明 |
 | `load_data(url)` | 从 CSV 文件 URL（如 `./tmp_imgs/xxx.csv`）加载数据 |
 | `get_save_image_path()` | 获取保存图表 PNG 的唯一路径（位于 `tmp_imgs/`） |
-| `predict_hdb_price(from_date=None, to_date=None, ...)` | 基于历史数据预测 HDB 转售价格，返回预测 DataFrame 与历史/预测对比图路径 |
-| `get_onemap_static_map(layerchosen="default", latitude=None, longitude=None, postal=None, ...)` | 调用 OneMap.sg PNG API 生成静态地图图片 |
-| `get_osm_minimap(markers=None, zoom=15, width=480, height=480)` | 生成 OpenStreetMap 带标记迷你地图 iframe |
-| `get_streetdirectory_minimap(urls=None, width=800, height=480)` | 由 StreetDirectory 地点页 URL 生成迷你地图 iframe |
-| `get_streetdirectory_static_map(urls=None, width=800, height=600)` | 渲染 StreetDirectory 地点页并截图保存为静态地图 PNG |
-| `search_streetdirectory(query)` | 在新加坡 StreetDirectory 按邮编或地址检索地点 URL |
-| `exe_mcp(server, tool, params=None)` | 调用 MCP 外部服务器上的指定工具 |
+| `exe_mcp(server, tool, params=None)` | 调用 MCP 外部服务器上的指定工具（仅 `enable_mcp=true` 时注册） |
+
+**自定义函数（custom functions，可插拔）**：领域/业务相关函数定义在 `agent/tools/custom_tools_def.py`，按函数定义所在模块自动识别为自定义函数（`CUSTOM_FUNC_NAMES`），注册进 `FUNCTION_DICT` 后即对 LLM 与代码执行命名空间生效——按需增删该文件即可插拔，无需改动框架代码。自定义函数会自动归入 `explore_functions` 的 `Custom` 分类，并可通过 `/api/tools/custom-functions` 单独列出。**具体自定义函数因部署而异，此处不逐一列举。**
+
+> `search_web`、`fetch_webpage` 等未加入 `FUNCTION_DICT`（保持禁用）；`exe_mcp` 仅 `enable_mcp=true` 时注册。
 
 ### 动作类型
 
@@ -215,30 +215,6 @@ enable_sandbox_log: true      # 写沙箱审计日志到 sandbox_audit.log（每
 > LLM 代码执行沙箱（资源上限 / 文件访问与网络白名单）的设置**不在本文件**，而在
 > **`config/sandbox.yaml`**（见 [`docs/code_execution_sandbox.md`](docs/code_execution_sandbox.md)）。
 
-### 请求格式（统一信封）
-
-JSON `POST/PUT/PATCH` 请求**必须**使用 `{meta, data}` 信封（模型调用选项只能通过信封传入）：`meta` 放模型调用选项，`data` 放原接口参数，后端解包后把 `data` 转发给原接口。缺少 `meta`(对象) 或 `data` 字段的 JSON 请求会被拒绝（HTTP 400，`code` 为 `envelope_required`），不再兼容旧的普通 JSON 请求体（唯一例外：`POST /api/doc-workspace/save/{filename}` 豁免信封，裸 `{"content": ...}` 与信封均可）：
-
-```json
-{
-  "meta": {
-    "model": "glm-5.3-flash",
-    "reasoning_effort": "max",
-    "style": "Casual"
-  },
-  "data": {
-    "question": "分析上个月销售趋势",
-    "session_id": "xxx"
-  }
-}
-```
-
-- `reasoning_effort` / `style` 为空字符串表示 `Default`。
-- 后端不记忆选择；浏览器用 localStorage 的 `data-copilot-llm-config` 保存模型配置列表和当前选择。
-- 启动时从后端动态获取配置列表；若与浏览器缓存不一致，或选择项已无效，则回退默认值（第一个模型、第一个 Depth、`Default` Style）。
-- GET/DELETE 无请求体，不使用信封。
-- Multipart 上传无法使用 JSON 信封，前端在 `FormData` 中附加 `meta` 字段（目前 `/upload-txt/` 会读取）。
-
 ### 前端配置
 
 `vue-front/.env`
@@ -297,6 +273,26 @@ python front.py                                         # 3) 启动前端反代
 监听地址/端口、后端地址、超时等直接改 `front.py` 文件开头的常量（不读取环境变量）。
 
 Docker 部署请见 [`docs/deployment.md`](docs/deployment.md)。
+
+### Docker 部署架构
+
+6 个完全独立的单容器，彼此**无共享网络**，全部通过**宿主机发布端口**互访（容器内用
+`host.docker.internal:<宿主发布端口>`）：
+
+![](./readme_img/docker-deploy-arch.png)
+
+| 容器 | compose 文件 | 容器内端口 | 宿主发布端口 |
+|------|--------------|-----------|--------------|
+| querydb | `docker/docker-compose.querydb.yml` | 3306 | **3307** |
+| sysdb | `docker/docker-compose.sysdb.yml` | 3306 | **3308** |
+| authdb | `docker/docker-compose.authdb.yml` | 3306 | **3309** |
+| authserver | `docker/docker-compose.auth.yml` | 9000 | **9000** |
+| backend | `docker/docker-compose.backend.yml` | 8008 | **8008** |
+| frontend | `docker/docker-compose.frontend.yml` | 8038 | **8038** |
+
+依赖方向：`backend → querydb(3307) / sysdb(3308) / authserver(9000)`，
+`authserver → authdb(3309)`，`frontend → backend(8008) / authserver(9000)`。
+每个文件只跑一个容器，可单独启停 / 重建 / 换机器。
 
 ## 文档索引
 
