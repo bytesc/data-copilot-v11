@@ -12,6 +12,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from data_access.llm_log import (
+    get_guest_token_usage,
+    get_user_token_totals,
+    get_user_token_usage,
+)
 from data_access.user_profile_db import (
     delete_profile,
     get_profile,
@@ -28,6 +33,9 @@ router = APIRouter(dependencies=[Depends(require_admin)])
 # fixed at creation and cannot be switched afterwards.
 _IDENTITY_FIELDS = ("username", "email", "status")
 _PROFILE_FIELDS = ("display_name", "description", "gender", "birthday", "avatar")
+# Real LLM usage aggregated from llm_log, keyed by uid (read-only, never stored
+# back into user_profile).
+_USAGE_FIELDS = ("total_tokens", "last_24h_tokens")
 
 
 class AdminCreateUser(BaseModel):
@@ -61,7 +69,7 @@ class StatusChange(BaseModel):
     status: str
 
 
-def _merge(user, profiles=None):
+def _merge(user, profiles=None, usage_map=None):
     if not user:
         return user
     uid = user.get("uid")
@@ -72,6 +80,15 @@ def _merge(user, profiles=None):
     merged = dict(user)
     for field in _PROFILE_FIELDS:
         merged[field] = profile.get(field)
+    # Token usage is a read-only aggregate from llm_log. The list endpoint passes
+    # a pre-fetched ``{uid: usage}`` map (possibly empty) so users with no rows do
+    # not trigger a per-user lookup; single-user endpoints look it up directly.
+    if usage_map is not None:
+        usage = usage_map.get(uid) or {}
+    else:
+        usage = get_user_token_usage(uid)
+    for field in _USAGE_FIELDS:
+        merged[field] = int((usage or {}).get(field) or 0)
     return merged
 
 
@@ -92,8 +109,13 @@ async def list_users(
     # Fetch every profile in ONE batch query (no per-user N+1), and run the
     # blocking DB work in a threadpool so a large user list cannot stall the
     # event loop for concurrent requests (including SSE streams).
-    profiles = await run_in_threadpool(get_profiles, [u.get("uid") for u in users])
-    return {"users": [_merge(u, profiles) for u in users]}
+    uids = [u.get("uid") for u in users]
+    profiles = await run_in_threadpool(get_profiles, uids)
+    usage_map = await run_in_threadpool(get_user_token_totals, uids)
+    # Combined token usage for all guest (uid=NULL) anonymous sessions, shown as
+    # a summary above the per-user list.
+    guest = await run_in_threadpool(get_guest_token_usage)
+    return {"users": [_merge(u, profiles, usage_map) for u in users], "guest": guest}
 
 
 @router.get("/api/admin/users/{uid}")

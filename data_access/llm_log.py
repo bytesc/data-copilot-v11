@@ -2,7 +2,7 @@ import json
 from datetime import datetime, timedelta
 
 from sqlalchemy import (
-    Table, Column, Integer, String, DateTime, MetaData, insert, select, func
+    Table, Column, Integer, String, DateTime, MetaData, insert, select, func, case
 )
 from sqlalchemy.dialects.mysql import LONGTEXT
 
@@ -103,6 +103,110 @@ def get_session_token_totals(session_ids):
     except Exception as e:
         print(f"统计会话token用量失败: {e}")
         return {}
+
+
+# Rolling window (hours) for the per-user "recent usage" figure shown in the
+# admin user list and on the profile page.
+USAGE_WINDOW_HOURS = 24
+
+
+def _usage_window_start(now=None):
+    """Return the start of the rolling usage window (``USAGE_WINDOW_HOURS`` ago).
+
+    Rows are written with ``datetime.now()`` (server local time), so the window
+    is computed from the same local clock. This is a true sliding window: it
+    does not reset at midnight.
+    """
+    now = now or datetime.now()
+    return now - timedelta(hours=USAGE_WINDOW_HOURS)
+
+
+def get_user_token_totals(uids, window_start=None):
+    """Return ``{uid: {"total_tokens", "last_24h_tokens"}}`` for the given uids.
+
+    ``total_tokens`` is the lifetime sum of every recorded LLM call owned by the
+    uid; ``last_24h_tokens`` is the portion recorded in the trailing
+    ``USAGE_WINDOW_HOURS`` window. Batch (one query) so the admin user list
+    avoids an N+1. Best-effort: returns ``{}`` when the system database/llm_log
+    is unavailable.
+    """
+    wanted = [u for u in dict.fromkeys(uids or []) if u]
+    if sys_engine is None or not wanted:
+        return {}
+    since = window_start or _usage_window_start()
+    try:
+        with sys_engine.connect() as conn:
+            result = conn.execute(
+                select(
+                    llm_log.c.uid,
+                    func.coalesce(func.sum(llm_log.c.total_tokens), 0).label("total_tokens"),
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (llm_log.c.created_at >= since, llm_log.c.total_tokens),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ).label("last_24h_tokens"),
+                )
+                .where(llm_log.c.uid.in_(wanted))
+                .group_by(llm_log.c.uid)
+            ).fetchall()
+        return {
+            row.uid: {
+                "total_tokens": int(row.total_tokens or 0),
+                "last_24h_tokens": int(row.last_24h_tokens or 0),
+            }
+            for row in result
+        }
+    except Exception as e:
+        print(f"统计用户token用量失败: {e}")
+        return {}
+
+
+def get_user_token_usage(uid, window_start=None):
+    """Return ``{"total_tokens", "last_24h_tokens"}`` for one uid (zeros if none)."""
+    if not uid:
+        return {"total_tokens": 0, "last_24h_tokens": 0}
+    totals = get_user_token_totals([uid], window_start=window_start)
+    return totals.get(uid) or {"total_tokens": 0, "last_24h_tokens": 0}
+
+
+def get_guest_token_usage(window_start=None):
+    """Return ``{"total_tokens", "last_24h_tokens"}`` for guest rows (``uid IS NULL``).
+
+    Guests (anonymous sessions) have no uid, so this is a single combined figure
+    for all anonymous usage, not a per-visitor breakdown. Used by the admin user
+    list summary. Best-effort: zeros when the engine/table is unavailable.
+    """
+    if sys_engine is None:
+        return {"total_tokens": 0, "last_24h_tokens": 0}
+    since = window_start or _usage_window_start()
+    try:
+        with sys_engine.connect() as conn:
+            row = conn.execute(
+                select(
+                    func.coalesce(func.sum(llm_log.c.total_tokens), 0).label("total_tokens"),
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (llm_log.c.created_at >= since, llm_log.c.total_tokens),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ).label("last_24h_tokens"),
+                )
+                .where(llm_log.c.uid.is_(None))
+            ).fetchone()
+        return {
+            "total_tokens": int(row.total_tokens or 0),
+            "last_24h_tokens": int(row.last_24h_tokens or 0),
+        }
+    except Exception as e:
+        print(f"统计游客token用量失败: {e}")
+        return {"total_tokens": 0, "last_24h_tokens": 0}
 
 
 def get_total_tokens_last_hour(window_minutes=TPH_WINDOW_MINUTES):

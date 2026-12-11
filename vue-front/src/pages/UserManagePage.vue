@@ -14,7 +14,13 @@
     <div class="page-body">
       <div v-if="loading" class="loading-text">Loading...</div>
       <div v-else-if="error" class="error-text">{{ error }}</div>
-      <div v-else class="table-wrap">
+      <div v-else class="table-region">
+        <div class="guest-summary">
+          <span class="guest-label">Guest (游客)</span>
+          <span class="guest-metric">Total tokens: <strong>{{ formatTokens(guest.total_tokens) }}</strong></span>
+          <span class="guest-metric">Last 24h: <strong>{{ formatTokens(guest.last_24h_tokens) }}</strong></span>
+        </div>
+        <div class="table-wrap">
         <table class="users-table">
           <thead>
             <tr>
@@ -25,6 +31,8 @@
               <th>Display name</th>
               <th>Gender</th>
               <th>Birthday</th>
+              <th>Total tokens</th>
+              <th>Last 24h</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -41,6 +49,8 @@
               <td>{{ u.display_name || '—' }}</td>
               <td>{{ u.gender || '—' }}</td>
               <td>{{ u.birthday || '—' }}</td>
+              <td class="num-cell">{{ formatTokens(u.total_tokens) }}</td>
+              <td class="num-cell">{{ formatTokens(u.last_24h_tokens) }}</td>
               <td class="row-actions">
                 <button class="mini" @click="openEdit(u)">Edit</button>
                 <button class="mini" @click="openPassword(u)">Reset PW</button>
@@ -59,10 +69,11 @@
               </td>
             </tr>
             <tr v-if="users.length === 0">
-              <td colspan="8" class="empty-text">No users</td>
+              <td colspan="10" class="empty-text">No users</td>
             </tr>
           </tbody>
         </table>
+        </div>
       </div>
     </div>
 
@@ -124,7 +135,9 @@
           </div>
           <label class="field"><span class="field-label">Description</span>
             <textarea v-model="form.description" class="field-input" rows="3"></textarea></label>
-          <p class="hint">Role cannot be changed (user/admin identity is fixed).</p>
+          <div class="usage-row"><span>Total tokens</span><strong>{{ formatTokens(dialog.user?.total_tokens) }}</strong></div>
+          <div class="usage-row"><span>Last 24h</span><strong>{{ formatTokens(dialog.user?.last_24h_tokens) }}</strong></div>
+          <p class="hint">Role cannot be changed (user/admin identity is fixed). Token usage is read-only.</p>
           <div v-if="formError" class="form-error">{{ formError }}</div>
         </div>
         <div class="modal-actions">
@@ -181,7 +194,7 @@ import { computed, reactive, ref, onMounted } from 'vue'
 import {
   createAdminUser,
   deleteAdminUser,
-  fetchAdminUsers,
+  fetchAdminUsersPayload,
   resetAdminPassword,
   setAdminStatus,
   updateAdminUser,
@@ -190,6 +203,7 @@ import { authState } from '@/utils/auth.js'
 import { showErrorToast, showSuccessToast } from '@/utils/toast.js'
 
 const users = ref([])
+const guest = ref({ total_tokens: 0, last_24h_tokens: 0 })
 const loading = ref(true)
 const error = ref('')
 const busy = ref(false)
@@ -226,6 +240,10 @@ function resetForm() {
   formError.value = ''
 }
 
+function formatTokens(value) {
+  return Number(value || 0).toLocaleString('en-US')
+}
+
 function fail(e) {
   const message = e?.payload?.detail || e?.message || 'Request failed'
   showErrorToast(message)
@@ -236,7 +254,9 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    users.value = await fetchAdminUsers()
+    const data = await fetchAdminUsersPayload()
+    users.value = data.users || []
+    guest.value = data.guest || { total_tokens: 0, last_24h_tokens: 0 }
   } catch (e) {
     error.value = fail(e)
   } finally {
@@ -427,6 +447,30 @@ onMounted(load)
   overflow-x: auto;
 }
 
+.guest-summary {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.guest-label {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.guest-metric strong {
+  color: var(--text-primary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
 .users-table {
   width: 100%;
   border-collapse: collapse;
@@ -445,6 +489,11 @@ onMounted(load)
 .users-table th {
   color: var(--text-primary);
   font-weight: 600;
+}
+
+.num-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .role-tag {
@@ -536,6 +585,20 @@ onMounted(load)
   font-size: 12px;
   color: var(--text-muted);
   margin-top: 4px;
+}
+
+.usage-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-top: 8px;
+}
+
+.usage-row strong {
+  color: var(--text-primary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .btn-primary,

@@ -85,12 +85,16 @@ export async function updateProfile(data) {
   return res.json()
 }
 
-export async function fetchAdminUsers(query = '') {
+export async function fetchAdminUsersPayload(query = '') {
   const params = new URLSearchParams()
   if (query) params.set('query', query)
   const qs = params.toString()
   const res = await request(`${BASE_URL}/admin/users/${qs ? `?${qs}` : ''}`)
-  const data = await res.json()
+  return res.json()
+}
+
+export async function fetchAdminUsers(query = '') {
+  const data = await fetchAdminUsersPayload(query)
   return data.users || []
 }
 

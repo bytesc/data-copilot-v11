@@ -19,6 +19,12 @@
         </section>
 
         <section class="card">
+          <h3 class="card-title">Token usage</h3>
+          <div class="readonly-row"><span>Total tokens</span><strong>{{ formatTokens(usage.total_tokens) }}</strong></div>
+          <div class="readonly-row"><span>Last 24h</span><strong>{{ formatTokens(usage.last_24h_tokens) }}</strong></div>
+        </section>
+
+        <section class="card">
           <h3 class="card-title">General info</h3>
           <label class="field">
             <span class="field-label">Display name</span>
@@ -95,7 +101,16 @@ const form = reactive({
   description: '',
 })
 
+const usage = reactive({
+  total_tokens: 0,
+  last_24h_tokens: 0,
+})
+
 const user = authState.user
+
+function formatTokens(value) {
+  return Number(value || 0).toLocaleString('en-US')
+}
 
 async function load() {
   loading.value = true
@@ -106,6 +121,8 @@ async function load() {
     form.gender = data?.gender || ''
     form.birthday = data?.birthday || ''
     form.description = data?.description || ''
+    usage.total_tokens = data?.total_tokens || 0
+    usage.last_24h_tokens = data?.last_24h_tokens || 0
   } catch (e) {
     error.value = `Load failed: ${e?.message || e}`
   } finally {

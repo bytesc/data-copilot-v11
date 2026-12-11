@@ -60,7 +60,10 @@ static_path: "http://127.0.0.1:8019/"
 # The backend holds only the PUBLIC key (fetched from jwks_url) and never the
 # auth database credentials.
 #   enable_auth: true  -> login available; edit endpoints require an admin login;
-#                         anonymous/guest users may still CHAT (never gated).
+#                         anonymous/guest users may still CHAT (unless allow_guest
+#                         is false below). The ``auth`` block below is REQUIRED
+#                         while enable_auth is true (startup aborts if any of
+#                         jwks_url/issuer/audience/service_token_file is missing).
 #   enable_auth: false -> NO login at all: behaves exactly like before this
 #                         feature. Everyone is a guest; edit is governed only by
 #                         enable_edit (the auth block below is then not required).
@@ -155,6 +158,17 @@ llm_models:
     reasoning_effort: ["none", "low", "high", "max"]
     style_temperature: {Formal: 0.2, Casual: 0.7, Technical: 0.1}
     extra_params: {"max_tokens": 393216}
+
+
+# Example model names (qwen3.7-flash qwen3.8-max / glm-4 / deepseek-chat deepseek-v4-flash deepseek-v4-pro / qwen-max / gpt-4o-mini)
+
+# Example urls:
+# model_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+# model_url: "https://llm-giu1hmeshaf2grh0.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+# https://open.bigmodel.cn/api/paas/v4/
+# https://api.deepseek.com/v1/
+# https://dashscope.aliyuncs.com/compatible-mode/v1
+# https://api.openai.com/v1
 
 # Feature toggles - set false to disable the corresponding capability.
 # Every toggle/tunable in this file has a built-in default: a missing key uses

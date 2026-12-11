@@ -56,9 +56,10 @@ static_path: "http://127.0.0.1:8019/"
 #                         feature. Everyone is a guest; edit is governed only by
 #                         enable_edit (the auth block below is then not required).
 enable_auth: true
-# allow_guest - true: unauthenticated visitors may CHAT/query as guests.
-#                false: force login - every chat/query/upload API requires a
-#                valid token (guests get 401 / are redirected to /login).
+# allow_guest - true (default): unauthenticated visitors may CHAT/query as guests.
+#                false: force login - every chat/query/upload API requires a valid
+#                token (guests get 401 / are redirected to /login). Only
+#                /api/config and /api/models/ stay public so the SPA can boot.
 # Ignored when enable_auth is false (everyone is a guest in that mode).
 allow_guest: true
 auth:

@@ -10,6 +10,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from data_access.llm_log import get_user_token_usage
 from data_access.user_profile_db import ensure_profile, update_profile
 from utils.auth import Principal, require_user
 
@@ -26,7 +27,11 @@ class ProfileUpdate(BaseModel):
 
 @router.get("/api/profile/")
 def get_my_profile(principal: Principal = Depends(require_user)):
-    return ensure_profile(principal.uid)
+    profile = ensure_profile(principal.uid) or {}
+    # Attach the caller's own real LLM usage (read-only aggregate from llm_log)
+    # so the profile page can show total and today token consumption.
+    usage = get_user_token_usage(principal.uid)
+    return {**profile, **usage}
 
 
 @router.put("/api/profile/")

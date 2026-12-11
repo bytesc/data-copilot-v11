@@ -1048,15 +1048,17 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/api/profile/` | 返回本人 `user_profile`（不存在则懒创建空行） |
+| GET | `/api/profile/` | 返回本人 `user_profile`（不存在则懒创建空行），并附带本人 token 用量字段 `total_tokens`（累计）/`last_24h_tokens`（近 24 小时滚动，见下） |
 | PUT | `/api/profile/` | 更新 `display_name`/`description`/`gender`/`birthday`/`avatar`（信封内 `data`） |
+
+> `total_tokens`/`last_24h_tokens` 是**只读聚合字段**，取自系统库 `llm_log`（按 `uid` 汇总 `total_tokens`；`last_24h_tokens` 为滚动窗口，取当前时刻**往前 24 小时**的记录，非自然日、不按 00:00 归零），不写入 `user_profile`。
 
 ### 用户管理（主后端，需 **admin**；聚合 authserver + `user_profile`）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/api/admin/users/?query=&role=&limit=` | 列出用户（身份字段 + profile 字段合并） |
-| GET | `/api/admin/users/{uid}` | 单用户详情 |
+| GET | `/api/admin/users/?query=&role=&limit=` | 列出用户（身份字段 + profile 字段 + token 用量合并） |
+| GET | `/api/admin/users/{uid}` | 单用户详情（同上合并） |
 | POST | `/api/admin/users/` | 建用户（身份字段透传 authserver；profile 字段本地写） |
 | PATCH | `/api/admin/users/{uid}` | 改用户（身份字段→authserver；profile 字段→本地） |
 | DELETE | `/api/admin/users/{uid}` | 删用户（同时删本地 profile） |
@@ -1064,6 +1066,9 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | POST | `/api/admin/users/{uid}/status` | 启停（`active`/`disabled`） |
 
 > 非 admin 访问上述任一接口返回 `403`（`code: forbidden`），未登录返回 `401`（`code: unauthorized`）。
+>
+> 列表与详情响应额外并入每个用户的 token 用量字段 `total_tokens`（累计）/`last_24h_tokens`（近 24 小时滚动窗口），来自系统库 `llm_log` 按 `uid` 汇总；`llm_log` 不可用时为 0。一次性批量查询，无 N+1。
+> 列表响应另含顶层 `guest` 字段（`{"total_tokens","last_24h_tokens"}`），为所有游客（`uid=NULL`）匿名会话的合并用量，供页面顶部汇总展示；游客无 uid，故不进入 `users` 数组。
 >
 > **约束**：用户身份（`role`）在创建时固定，**不可切换**（无改角色接口；`PATCH` 不接受 `role`）；admin **不能删除自己**（`DELETE` 自己的 `uid` 返回 `403`），也**不能停用自己**（`POST .../status` 把自己设为 `disabled` 返回 `403`）。
 
