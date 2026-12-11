@@ -48,7 +48,7 @@ from utils.auth import (
     require_viewer_or_guest,
     resolve_principal,
 )
-from utils.request_context import set_current_uid
+from utils.request_context import set_current_is_admin, set_current_uid
 
 from agent.agent import stream_generate_and_execute_events, get_db
 from utils.process_file import process_file_content
@@ -324,13 +324,21 @@ async def unified_request_envelope(request: Request, call_next):
     # policy; must be set before call_next so it propagates to the endpoint's
     # (streaming) LLM calls, like the model/Depth/Style selection above.
     set_current_phase(_phase_from_path(request.url.path))
-    # Stamp the caller's uid onto rows written downstream (session / observe /
-    # report / llm / web-access logs). Anonymous/guest requests get None. The
+    # Record the REAL caller's uid for downstream writes (session / observe /
+    # report / llm / web-access logs). Anonymous/guest requests get None. An admin
+    # who reopens another user's session is stamped as the admin; the session row
+    # keeps its own owner separately (its uid column is never rewritten). The
     # principal is resolved once (cached on request.state by the auth middleware
     # that runs first) and in a threadpool so a JWKS cache miss cannot block the
     # event loop.
     _principal = await run_in_threadpool(resolve_principal, request, False)
     set_current_uid(_principal.uid if _principal else None)
+    # Actual caller identity for attribution: token usage (llm_log) and
+    # operation/web-access/report logs are stamped with the REAL caller, never the
+    # resumed session's owner. Admin-ness is exposed so the session writers may
+    # let an admin continue another user's conversation (the session row's uid is
+    # never rewritten, so the session stays attributed to its original owner).
+    set_current_is_admin(_principal.is_admin if _principal else False)
     content_type = request.headers.get("content-type", "").lower()
     if (
         request.method in ("POST", "PUT", "PATCH")
@@ -381,15 +389,11 @@ async def unified_request_envelope(request: Request, call_next):
                     },
                 )
             set_current_session_id(_resume_session_id)
-            # An admin who reopens another user's conversation keeps writing as
-            # that session's original owner: overriding the request uid makes the
-            # owner-checked session UPDATE succeed (its uid column is never
-            # rewritten) and attributes the operation/LLM/report/web-access logs
-            # to that owner instead of the admin.
-            if _principal is not None and _principal.is_admin and _resume_session_id:
-                _exists, _owner = await run_in_threadpool(get_session_owner, _resume_session_id)
-                if _exists and _owner != _principal.uid:
-                    set_current_uid(_owner)
+            # NOTE: the caller's uid is intentionally NOT rewritten to the resumed
+            # session's owner. Token usage (llm_log) and audit logs follow the
+            # actual caller; the session row keeps its original owner because its
+            # uid column is never rewritten. Admins may continue another user's
+            # session via the admin allowance in observe_log._owner_matches.
         if isinstance(data, dict) and isinstance(data.get("conversation_history"), list):
             data["conversation_history"] = ingest_uploaded_images(data["conversation_history"])
         inner = json.dumps(data, ensure_ascii=False).encode("utf-8")

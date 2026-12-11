@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from data_access.sys_db_conn import sys_engine
 from data_access.session_log import session_operation_log
-from utils.request_context import get_current_uid
+from utils.request_context import get_current_is_admin, get_current_uid
 from utils.db_schema import ensure_column, drop_column_if_exists, ensure_unique_index
 
 
@@ -74,11 +74,13 @@ def _owner_matches(existing_uid, current_uid) -> bool:
     A session row belongs to the uid that created it; ``None`` == ``None`` matches
     a uid-less guest row (guests are persisted with ``uid = NULL`` both when auth
     is disabled and when a guest chats while auth is enabled). Any other mismatch
-    means the client supplied someone else's ``session_id``, so the write must be
-    refused (the read side is already owner-checked; this closes the write side,
-    which previously let any logged-in user overwrite another user's conversation).
+    means the client supplied someone else's ``session_id``, so the write is
+    refused -- EXCEPT for admins, who may continue/reopen any conversation. The
+    row's ``uid`` is never rewritten (the writers only INSERT it and UPDATE other
+    columns), so the session stays attributed to its original owner while the
+    admin's own token/audit logs are stamped with the admin's uid.
     """
-    return existing_uid == current_uid
+    return existing_uid == current_uid or get_current_is_admin()
 
 
 def log_observe_session(session_id, question="", status="active"):

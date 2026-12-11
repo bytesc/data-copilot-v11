@@ -142,7 +142,6 @@
           <div class="usage-row"><span>Total tokens</span><strong>{{ formatTokens(dialog.user?.total_tokens) }}</strong></div>
           <div class="usage-row"><span>Last 24h</span><strong>{{ formatTokens(dialog.user?.last_24h_tokens) }}</strong></div>
           <div class="usage-row"><span>Effective limit</span><strong>{{ formatLimit(dialog.user?.token_limit_effective) }}</strong></div>
-          <p class="hint">Role cannot be changed (user/admin identity is fixed). Token usage is read-only; the limit is enforced when the feature is enabled.</p>
           <div v-if="formError" class="form-error">{{ formError }}</div>
         </div>
         <div class="modal-actions">
