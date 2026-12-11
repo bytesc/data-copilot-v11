@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS `user_profile` (
   `gender` VARCHAR(16) COMMENT '性别',
   `birthday` VARCHAR(32) COMMENT '生日',
   `avatar` VARCHAR(512) COMMENT '头像URL',
+  `token_limit` INT DEFAULT NULL COMMENT '近24小时token限额; NULL=用config默认, 0=不限',
   `created_at` DATETIME COMMENT '创建时间',
   `updated_at` DATETIME COMMENT '更新时间',
   PRIMARY KEY (`uid`)

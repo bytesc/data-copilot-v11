@@ -11,6 +11,7 @@ from datetime import datetime
 from sqlalchemy import (
     Column,
     DateTime,
+    Integer,
     MetaData,
     String,
     Table,
@@ -21,6 +22,7 @@ from sqlalchemy import (
 )
 
 from data_access.sys_db_conn import sys_engine
+from utils.db_schema import ensure_column
 
 metadata = MetaData()
 
@@ -33,17 +35,24 @@ user_profile = Table(
     Column("gender", String(16), comment="性别"),
     Column("birthday", String(32), comment="生日"),
     Column("avatar", String(512), comment="头像URL"),
+    Column("token_limit", Integer, nullable=True,
+           comment="近24小时token限额; NULL=用config默认, 0=不限"),
     Column("created_at", DateTime, comment="创建时间"),
     Column("updated_at", DateTime, comment="更新时间"),
 )
 
-_EDITABLE_FIELDS = ("display_name", "description", "gender", "birthday", "avatar")
+_EDITABLE_FIELDS = ("display_name", "description", "gender", "birthday", "avatar", "token_limit")
 
 
 def create_user_profile_table():
     if sys_engine is None:
         return
     metadata.create_all(sys_engine)
+    # Existing deployments predate the token_limit column; add it idempotently.
+    ensure_column(
+        sys_engine, "user_profile", "token_limit",
+        "INT NULL COMMENT 'near-24h token limit; NULL=config default, 0=unlimited'",
+    )
 
 
 def _serialize(row):
@@ -65,6 +74,23 @@ def get_profile(uid):
             select(user_profile).where(user_profile.c.uid == uid)
         ).fetchone()
     return _serialize(row)
+
+
+def get_token_limit(uid):
+    """Return the stored per-user token limit, or ``None`` when unset/inherit.
+
+    ``None`` means "use the config default"; an int (including 0 = unlimited) is
+    the explicit per-user value. Best-effort: ``None`` when unavailable.
+    """
+    if sys_engine is None or not uid:
+        return None
+    with sys_engine.connect() as conn:
+        row = conn.execute(
+            select(user_profile.c.token_limit).where(user_profile.c.uid == uid)
+        ).fetchone()
+    if row is None:
+        return None
+    return row[0]
 
 
 def get_profiles(uids):

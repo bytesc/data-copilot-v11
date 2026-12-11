@@ -9,7 +9,7 @@ them in application code, keyed by uid, and presents a single admin API.
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from data_access.llm_log import (
@@ -26,13 +26,14 @@ from data_access.user_profile_db import (
 from utils import auth_client
 from utils.auth import Principal, require_admin
 from utils.auth_client import AuthServiceError
+from utils.token_limit import resolve_token_limit
 
 router = APIRouter(dependencies=[Depends(require_admin)])
 
 # ``role`` is intentionally NOT updatable: an account's identity (user/admin) is
 # fixed at creation and cannot be switched afterwards.
 _IDENTITY_FIELDS = ("username", "email", "status")
-_PROFILE_FIELDS = ("display_name", "description", "gender", "birthday", "avatar")
+_PROFILE_FIELDS = ("display_name", "description", "gender", "birthday", "avatar", "token_limit")
 # Real LLM usage aggregated from llm_log, keyed by uid (read-only, never stored
 # back into user_profile).
 _USAGE_FIELDS = ("total_tokens", "last_24h_tokens")
@@ -48,6 +49,7 @@ class AdminCreateUser(BaseModel):
     gender: Optional[str] = None
     birthday: Optional[str] = None
     avatar: Optional[str] = None
+    token_limit: Optional[int] = Field(None, ge=0)
 
 
 class AdminUserUpdate(BaseModel):
@@ -59,6 +61,7 @@ class AdminUserUpdate(BaseModel):
     gender: Optional[str] = None
     birthday: Optional[str] = None
     avatar: Optional[str] = None
+    token_limit: Optional[int] = Field(None, ge=0)
 
 
 class PasswordReset(BaseModel):
@@ -80,6 +83,10 @@ def _merge(user, profiles=None, usage_map=None):
     merged = dict(user)
     for field in _PROFILE_FIELDS:
         merged[field] = profile.get(field)
+    # Effective rolling-24h token limit: the stored per-user value when set, else
+    # the config default. Computed from the already-fetched profile (no extra
+    # query), so the batch list stays N+1-free.
+    merged["token_limit_effective"] = resolve_token_limit(profile.get("token_limit"))
     # Token usage is a read-only aggregate from llm_log. The list endpoint passes
     # a pre-fetched ``{uid: usage}`` map (possibly empty) so users with no rows do
     # not trigger a per-user lookup; single-user endpoints look it up directly.

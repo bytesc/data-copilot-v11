@@ -30,12 +30,10 @@ llm_log = Table(
     Column("created_at", DateTime, index=True, comment="记录时间"),
 )
 
-# Index on created_at (auto name "ix_llm_log_created_at") so the sliding-window
-# token sum for the TPH limit does not full-scan this large LONGTEXT table.
+# Index on created_at (auto name "ix_llm_log_created_at") so the rolling-window
+# token sum for the token-limit feature does not full-scan this large LONGTEXT
+# table.
 _CREATED_AT_INDEX = "ix_llm_log_created_at"
-
-# Sliding window length for the token-per-hour limit.
-TPH_WINDOW_MINUTES = 60
 
 
 def create_llm_log_table():
@@ -207,29 +205,6 @@ def get_guest_token_usage(window_start=None):
     except Exception as e:
         print(f"统计游客token用量失败: {e}")
         return {"total_tokens": 0, "last_24h_tokens": 0}
-
-
-def get_total_tokens_last_hour(window_minutes=TPH_WINDOW_MINUTES):
-    """Sum ``total_tokens`` over the trailing sliding window (default 60 min).
-
-    Used by the hourly token cap: the caller compares this against the configured
-    limit at API entry. Fail-open: returns 0 on any error (or when the system
-    database/llm_log is unavailable) so a metrics outage never blocks requests.
-    """
-    if sys_engine is None:
-        return 0
-    since = datetime.now() - timedelta(minutes=window_minutes)
-    try:
-        with sys_engine.connect() as conn:
-            total = conn.execute(
-                select(func.coalesce(func.sum(llm_log.c.total_tokens), 0)).where(
-                    llm_log.c.created_at >= since
-                )
-            ).scalar()
-        return int(total or 0)
-    except Exception as e:
-        print(f"查询LLM token用量失败: {e}")
-        return 0
 
 
 def sanitize_messages(messages):

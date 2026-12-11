@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from data_access.llm_log import get_user_token_usage
 from data_access.user_profile_db import ensure_profile, update_profile
 from utils.auth import Principal, require_user
+from utils.token_limit import resolve_token_limit
 
 router = APIRouter()
 
@@ -29,9 +30,11 @@ class ProfileUpdate(BaseModel):
 def get_my_profile(principal: Principal = Depends(require_user)):
     profile = ensure_profile(principal.uid) or {}
     # Attach the caller's own real LLM usage (read-only aggregate from llm_log)
-    # so the profile page can show total and today token consumption.
+    # so the profile page can show total and last-24h token consumption.
     usage = get_user_token_usage(principal.uid)
-    return {**profile, **usage}
+    # Effective per-user limit (their own token_limit when set, else config default).
+    limit = resolve_token_limit(profile.get("token_limit"))
+    return {**profile, **usage, "token_limit_effective": limit}
 
 
 @router.put("/api/profile/")

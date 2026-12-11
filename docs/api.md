@@ -356,7 +356,7 @@ Base URL: `http://<host>:8019`
 
 所有流式接口使用 `text/event-stream`，格式为 `data: {json}\n\n`。
 
-> **LLM 流量控制**：开启 `enable_llm_tph_limit` 后，调用 LLM 的接口会在**入口检查一次**本小时（滑动 60 分钟）已消耗的 token（数据来自 `llm_log`）。达到 `llm_tph_limit` 时，在**发出任何 SSE 事件之前**返回 `HTTP 429`，响应体 `{"error": "...", "code": "llm_tph_limit"}`；同一请求内部的多次 LLM 调用/重试不再检查，但仍计入总量。前端把该 429 当作 interrupt 处理：暂停当前轮、展示报错，可 Continue 继续。**仅调用 LLM 的接口**受影响，不调用 LLM 的接口（`exe-sql`、`db-*`、`finalize`、`yaml-to-prompt` 等）不受影响；`enable_llm_log=false` 时该功能不生效（直接放行）。
+> **LLM 流量控制（token 限额）**：开启 `enable_llm_token_limit` 后，调用 LLM 的接口会在**入口检查一次**该调用方**近 24 小时（滚动窗口）**已消耗的 token（数据来自 `llm_log`）：登录用户按其**生效限额**（本人 `user_profile.token_limit`，未设置则用 config 默认 `llm_token_limit_default`）比较；游客按 config `llm_token_limit_guest`（对**所有游客会话的合并**用量）。达到限额时，在**发出任何 SSE 事件之前**返回 `HTTP 429`，响应体 `{"error": "...", "code": "llm_token_limit"}`；同一请求内部的多次 LLM 调用/重试不再检查，但仍计入用量。前端把该 429 当作 interrupt 处理：暂停当前轮、展示报错，可 Continue 继续。**仅调用 LLM 的接口**受影响，不调用 LLM 的接口（`exe-sql`、`db-*`、`finalize`、`yaml-to-prompt` 等）不受影响；`enable_llm_log=false` 或限额为 `0`（不限）时该功能不生效（直接放行）。
 
 | 阶段 | 端点 | 说明 |
 |------|------|------|
@@ -995,7 +995,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | 404 | 资源不存在 |
 | 409 | 资源冲突（如键已存在）|
 | 413 | 上传文件超过大小上限（见「文件上传」的「上传大小限制」） |
-| 429 | LLM 每小时 token 总量达到上限（`enable_llm_tph_limit` 开启时，仅对调用 LLM 的接口；响应体 `{"error": "...", "code": "llm_tph_limit"}`） |
+| 429 | LLM token 限额达到上限（`enable_llm_token_limit` 开启时，仅对调用 LLM 的接口；按调用方近 24h 用量判定，响应体 `{"error": "...", "code": "llm_token_limit"}`） |
 | 500 | 服务器内部错误 |
 | 502 | 代理连接后端失败（仅 front.py）；或主后端调用 authserver 失败 |
 | 503 | 只读数据库未配置（`mysql_readonly` 缺失时 `/api/exe-sql/`）；或鉴权服务未配置/不可达（用户管理聚合） |
@@ -1049,9 +1049,11 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/profile/` | 返回本人 `user_profile`（不存在则懒创建空行），并附带本人 token 用量字段 `total_tokens`（累计）/`last_24h_tokens`（近 24 小时滚动，见下） |
-| PUT | `/api/profile/` | 更新 `display_name`/`description`/`gender`/`birthday`/`avatar`（信封内 `data`） |
+| PUT | `/api/profile/` | 更新 `display_name`/`description`/`gender`/`birthday`/`avatar`（信封内 `data`）；**不含** `token_limit`（用户不能自行改限额） |
 
 > `total_tokens`/`last_24h_tokens` 是**只读聚合字段**，取自系统库 `llm_log`（按 `uid` 汇总 `total_tokens`；`last_24h_tokens` 为滚动窗口，取当前时刻**往前 24 小时**的记录，非自然日、不按 00:00 归零），不写入 `user_profile`。
+> 另附 `token_limit`（本人**存储的**限额，可为 `null`＝未设置）与 `token_limit_effective`（**实际生效**的限额：本人 `token_limit` 已设置则用它，否则取 config `llm_token_limit_default`；`0`＝不限）。本人仅可**查看**。
+> 对应的库列 `user_profile.token_limit`（`INT NULL`；`NULL`＝用 config 默认，`0`＝不限），由迁移自动补建。
 
 ### 用户管理（主后端，需 **admin**；聚合 authserver + `user_profile`）
 
@@ -1068,6 +1070,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 > 非 admin 访问上述任一接口返回 `403`（`code: forbidden`），未登录返回 `401`（`code: unauthorized`）。
 >
 > 列表与详情响应额外并入每个用户的 token 用量字段 `total_tokens`（累计）/`last_24h_tokens`（近 24 小时滚动窗口），来自系统库 `llm_log` 按 `uid` 汇总；`llm_log` 不可用时为 0。一次性批量查询，无 N+1。
+> 另并入限额字段 `token_limit`（该用户**存储**的限额，可为 `null`＝未设置）与 `token_limit_effective`（**实际生效**限额：`token_limit` 为 `null` 时取 config `llm_token_limit_default`；`0`＝不限）。`POST`/`PATCH` 可写 `token_limit`（整数 `>=0`，`0`＝不限；`PATCH` 传 `null`＝不改动）。
 > 列表响应另含顶层 `guest` 字段（`{"total_tokens","last_24h_tokens"}`），为所有游客（`uid=NULL`）匿名会话的合并用量，供页面顶部汇总展示；游客无 uid，故不进入 `users` 数组。
 >
 > **约束**：用户身份（`role`）在创建时固定，**不可切换**（无改角色接口；`PATCH` 不接受 `role`）；admin **不能删除自己**（`DELETE` 自己的 `uid` 返回 `403`），也**不能停用自己**（`POST .../status` 把自己设为 `disabled` 返回 `403`）。

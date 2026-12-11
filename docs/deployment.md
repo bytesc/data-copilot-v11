@@ -397,7 +397,7 @@ mysql -u root -p -e "CREATE USER IF NOT EXISTS 'readonly'@'%' IDENTIFIED BY '123
 | SSE / 长任务超过 10 分钟被中断 | `proxy_read_timeout` / `PROXY_TIMEOUT` 默认 600s；分别改 `docker/nginx.conf`、`front.py` 文件开头的 `PROXY_TIMEOUT` |
 | 前端 nginx 502 / 后端不可达 | 确认 backend 容器已起且 8019 已发布；前端容器能解析 `host.docker.internal`（compose 已含 extra_hosts）；同时确认该容器已连宿主机 8019 端口 |
 | 后端连不上库 | 确认对应库容器已起且端口已发布（querydb 3307 / sysdb 3308）；示例 config 的 DSN 端口写的是宿主发布端口 |
-| 接口返回 `429`（响应体 `code: llm_tph_limit`） | 触发了 LLM 每小时 token 总量控制（`enable_llm_tph_limit`）：近 60 分钟 `llm_log` 的 token 总量已达 `llm_tph_limit`。调大 `llm_tph_limit`、关闭 `enable_llm_tph_limit`，或等待滑动窗口滑出。仅调用 LLM 的接口会出现，前端按 interrupt 暂停 |
+| 接口返回 `429`（响应体 `code: llm_token_limit`） | 触发了 LLM token 限额（`enable_llm_token_limit`）：调用方近 24 小时（滚动窗口）`llm_log` 的 token 用量已达其限额（登录用户为 `user_profile.token_limit` 或 config `llm_token_limit_default`；游客为 `llm_token_limit_guest`）。调大对应限额、关闭 `enable_llm_token_limit`，或等待滚动窗口滑出。仅调用 LLM 的接口会出现，前端按 interrupt 暂停 |
 | 后端一直卡在 `Waiting for MySQL to be ready` | 确认查询库（querydb 3307）可达且示例 config 的 DSN 端口写对（本机 docker 库写宿主发布端口）；库名与 `docker-init.querydb.sql` 一致；必要时 `docker compose -f docker/docker-compose.querydb.yml -p dc-querydb down -v` 重初始化 |
 | 登录/编辑接口返回 401（`code: unauthorized`） | 未携带或 token 失效。确认已登录；主后端能否访问 `auth.jwks_url`；token 是否过期（access 15min，会自动刷新） |
 | 编辑类接口返回 403（`code: forbidden`） | 当前账号不是 admin。用 admin 登录；`enable_edit` 总开关也须为 true |

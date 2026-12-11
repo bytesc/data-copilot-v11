@@ -22,6 +22,7 @@
           <h3 class="card-title">Token usage</h3>
           <div class="readonly-row"><span>Total tokens</span><strong>{{ formatTokens(usage.total_tokens) }}</strong></div>
           <div class="readonly-row"><span>Last 24h</span><strong>{{ formatTokens(usage.last_24h_tokens) }}</strong></div>
+          <div class="readonly-row"><span>Token limit (24h)</span><strong>{{ formatLimit(tokenLimit) }}</strong></div>
         </section>
 
         <section class="card">
@@ -106,10 +107,17 @@ const usage = reactive({
   last_24h_tokens: 0,
 })
 
+const tokenLimit = ref(0)
+
 const user = authState.user
 
 function formatTokens(value) {
   return Number(value || 0).toLocaleString('en-US')
+}
+
+function formatLimit(value) {
+  const n = Number(value || 0)
+  return n > 0 ? n.toLocaleString('en-US') : 'unlimited'
 }
 
 async function load() {
@@ -123,6 +131,7 @@ async function load() {
     form.description = data?.description || ''
     usage.total_tokens = data?.total_tokens || 0
     usage.last_24h_tokens = data?.last_24h_tokens || 0
+    tokenLimit.value = data?.token_limit_effective || 0
   } catch (e) {
     error.value = `Load failed: ${e?.message || e}`
   } finally {

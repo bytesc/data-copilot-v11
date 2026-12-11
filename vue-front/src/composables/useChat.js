@@ -109,10 +109,10 @@ function historyToText(history) {
 
   const ASK_ACTIONS = new Set(['ask_question', 'ask_choice'])
 
-  // A rate-limit rejection (HTTP 429 / code "llm_tph_limit") pauses the run like
+  // A rate-limit rejection (HTTP 429 / code "llm_token_limit") pauses the run like
   // an interrupt instead of aborting it.
   function isRateLimitedEvent(event) {
-    return event?.status === 429 || event?.code === 'llm_tph_limit'
+    return event?.status === 429 || event?.code === 'llm_token_limit'
   }
 
   function addUploadImages(files) {

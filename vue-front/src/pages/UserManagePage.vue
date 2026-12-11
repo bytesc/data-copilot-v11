@@ -33,6 +33,7 @@
               <th>Birthday</th>
               <th>Total tokens</th>
               <th>Last 24h</th>
+              <th>Token limit (24h)</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -51,6 +52,7 @@
               <td>{{ u.birthday || '—' }}</td>
               <td class="num-cell">{{ formatTokens(u.total_tokens) }}</td>
               <td class="num-cell">{{ formatTokens(u.last_24h_tokens) }}</td>
+              <td class="num-cell">{{ formatLimit(u.token_limit_effective) }}</td>
               <td class="row-actions">
                 <button class="mini" @click="openEdit(u)">Edit</button>
                 <button class="mini" @click="openPassword(u)">Reset PW</button>
@@ -69,7 +71,7 @@
               </td>
             </tr>
             <tr v-if="users.length === 0">
-              <td colspan="10" class="empty-text">No users</td>
+              <td colspan="11" class="empty-text">No users</td>
             </tr>
           </tbody>
         </table>
@@ -135,9 +137,12 @@
           </div>
           <label class="field"><span class="field-label">Description</span>
             <textarea v-model="form.description" class="field-input" rows="3"></textarea></label>
+          <label class="field"><span class="field-label">Token limit — rolling 24h (blank = leave unchanged; 0 = unlimited)</span>
+            <input v-model="form.token_limit" class="field-input" type="number" min="0" step="1" placeholder="config default" /></label>
           <div class="usage-row"><span>Total tokens</span><strong>{{ formatTokens(dialog.user?.total_tokens) }}</strong></div>
           <div class="usage-row"><span>Last 24h</span><strong>{{ formatTokens(dialog.user?.last_24h_tokens) }}</strong></div>
-          <p class="hint">Role cannot be changed (user/admin identity is fixed). Token usage is read-only.</p>
+          <div class="usage-row"><span>Effective limit</span><strong>{{ formatLimit(dialog.user?.token_limit_effective) }}</strong></div>
+          <p class="hint">Role cannot be changed (user/admin identity is fixed). Token usage is read-only; the limit is enforced when the feature is enabled.</p>
           <div v-if="formError" class="form-error">{{ formError }}</div>
         </div>
         <div class="modal-actions">
@@ -223,6 +228,7 @@ const form = reactive({
   gender: '',
   birthday: '',
   description: '',
+  token_limit: '',
 })
 
 function resetForm() {
@@ -236,12 +242,18 @@ function resetForm() {
     gender: '',
     birthday: '',
     description: '',
+    token_limit: '',
   })
   formError.value = ''
 }
 
 function formatTokens(value) {
   return Number(value || 0).toLocaleString('en-US')
+}
+
+function formatLimit(value) {
+  const n = Number(value || 0)
+  return n > 0 ? n.toLocaleString('en-US') : 'unlimited'
 }
 
 function fail(e) {
@@ -279,6 +291,7 @@ function openEdit(u) {
     gender: u.gender || '',
     birthday: u.birthday || '',
     description: u.description || '',
+    token_limit: u.token_limit ?? '',
   })
   dialog.type = 'edit'
   dialog.user = u
@@ -314,7 +327,10 @@ async function submitCreate() {
   }
   busy.value = true
   try {
-    const { confirmPassword: _confirm, ...payload } = form
+    const { confirmPassword: _confirm, token_limit, ...payload } = form
+    if (token_limit !== '' && token_limit != null) {
+      payload.token_limit = Number(token_limit)
+    }
     await createAdminUser({ ...payload })
     closeDialog()
     showSuccessToast('User created')
@@ -337,6 +353,7 @@ async function submitEdit() {
       gender: form.gender,
       birthday: form.birthday,
       description: form.description,
+      token_limit: form.token_limit === '' ? null : Number(form.token_limit),
     })
     closeDialog()
     showSuccessToast('User updated')

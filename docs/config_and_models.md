@@ -106,12 +106,13 @@ image_downsample: "except_observe"  # 多模态图片降采样策略：all=所�
 image_max_dimension: 1568      # 降采样后图片长边上限（px，保持宽高比）；<=0 时等效不降
 enable_perf_log: true          # 写接口性能指标到 perf_log.csv
 enable_llm_log: true           # 记录每次 LLM 调用到系统库 llm_log 表（时间、session_id、去除图片base64的输入JSON、输出、token 统计、首字符延迟、总耗时）
-enable_llm_tph_limit: false    # 开启 LLM 每小时 token 总量控制（按 llm_log 近 60 分钟用量，超限接口返回 429）
-llm_tph_limit: 1000000         # 每小时允许的 token 数（enable_llm_tph_limit 为 true 时生效；0 表示不限制）
+enable_llm_token_limit: false  # 开启 LLM token 限额（按调用方近 24h 用量，超限接口返回 429）
+llm_token_limit_default: 1000000000  # 登录用户默认限额（近 24h token 数；本人 user_profile.token_limit 未设置时生效；0=不限）
+llm_token_limit_guest: 1000000000    # 游客（uid=NULL）固定限额（对所有游客会话的合并用量；0=不限）
 enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（每次沙箱启动/每次拒绝，含时间戳与 session_id）
 ```
 
-> 下列示例中的取值（如 `enable_mcp`、`enable_target_knowledge`、`max_steps`、`enable_llm_tph_limit`、`image_downsample`、`llm_models` 清单等）仅为**示例**，实际以仓库中的 `config/config.yaml` 为准（如已启用的模型数量、`image_downsample` 档位等可能与示例不同）。
+> 下列示例中的取值（如 `enable_mcp`、`enable_target_knowledge`、`max_steps`、`enable_llm_token_limit`、`image_downsample`、`llm_models` 清单等）仅为**示例**，实际以仓库中的 `config/config.yaml` 为准（如已启用的模型数量、`image_downsample` 档位等可能与示例不同）。
 
 > 图片能力需以模型供应商实际支持为准。当前仓库配置中 `deepseek-v4.1-flash`、`glm-5.3-flash`、`glm-5.3-flashx` 已开启 `supports_images: true`；`deepseek-v4-flash` 为 `false`。
 
@@ -128,12 +129,17 @@ enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（�
 - 仅当模型 `supports_images: true` 且请求 `meta.use_images` 开启时，上述策略才生效。
 - 当前阶段由 HTTP 中间件按请求路径（`/api/<phase>/...`）写入上下文（`agent/utils/llm_access/LLM.py` 的 `set_current_phase`/`get_current_phase`）；实现见 `agent/utils/llm_access/image_input.py` 的 `resolve_image_max_dimension` 与 `_downscale_image_bytes`。
 
-### LLM 每小时 token 总量控制（`enable_llm_tph_limit` / `llm_tph_limit`）
+### LLM token 限额（`enable_llm_token_limit` / `llm_token_limit_default` / `llm_token_limit_guest`）
 
-- **数据源**：`llm_log` 表（`total_tokens`、`created_at`）。滑动窗口固定 60 分钟，阈值由 Python 侧按本地时间计算（与写入一致）。
-- **检查粒度**：仅在**调用 LLM 的接口**入口检查**一次**（`enable_llm_log` 为 false 时直接放行）。同一次 API 请求内部的多次 LLM 调用/重试**不再检查**，但仍照常计入 `llm_log`、算进这一小时的总量。
+- **数据源**：`llm_log` 表（`total_tokens`、`created_at`）。窗口为**滚动 24 小时**（当前时刻往前 24h），阈值在 Python 侧按本地时间计算（与写入一致）。
+- **限额来源**：
+  - 登录用户：本人生效限额 = `user_profile.token_limit`（若已设置），否则 config `llm_token_limit_default`；
+  - 游客（`uid=NULL`）：config `llm_token_limit_guest`，**对全体游客会话的合并用量**判定（游客之间不区分）。
+  - `0` 表示不限（跳过检查）。
+- **检查粒度**：仅在**调用 LLM 的接口**入口检查**一次**（`enable_llm_log` 为 false 时直接放行）。同一次 API 请求内部的多次 LLM 调用/重试**不再检查**，但仍照常计入 `llm_log`、算进这 24 小时的总量。
 - **生效范围**：仅这些接口被拦截（前缀匹配）：`/api/think/stream/`、`/api/action/stream/`、`/api/act/stream/`、`/api/observe/stream/`、`/api/generate-and-execute/stream/`、`/api/plain-chat/stream/`、`/api/generate-document/stream/`（含 `/unified/`、`/from-yaml/`）、`/api/generate-document/generate-yaml-outline/`、`/upload-txt/`。不调用 LLM 的接口（`exe-sql`、`db-*`、`finalize`、`yaml-to-prompt`、注释管理等）完全不受影响。
-- **超限响应**：`HTTP 429`，响应体 `{"error": "...", "code": "llm_tph_limit"}`，在 SSE 开始之前返回。前端把该错误当作 interrupt 处理（暂停当前轮，展示报错，可 Continue），不会终止会话。
+- **超限响应**：`HTTP 429`，响应体 `{"error": "...", "code": "llm_token_limit"}`，在 SSE 开始之前返回。前端把该错误当作 interrupt 处理（暂停当前轮，展示报错，可 Continue），不会终止会话。
+- **限额维护**：`user_profile.token_limit`（`INT NULL`）为每用户值，`NULL`＝用 config 默认，`0`＝不限；admin 经 `PATCH /api/admin/users/{uid}` 或 `POST /api/admin/users/` 设置，用户本人在 `/api/profile/` 只能查看（`token_limit_effective`）。该列由启动迁移自动补建（`data_access/user_profile_db.py`）。
 - **性能**：`llm_log.created_at` 建索引（`ix_llm_log_created_at`）；已有表在启动时自动 `ALTER TABLE ADD INDEX`（`metadata.create_all` 不会改动已存在的表）。
 - **边界**：查询失败/系统库不可用时 fail-open（放行）；日志在调用结束后才写入，因此并发或边界请求可能略微超出阈值；依赖 `enable_llm_log=true`。
 
@@ -504,7 +510,7 @@ created_at  DATETIME
 
 ### llm_log — LLM 调用日志
 
-每次 LLM 调用一行，由 `data_access/llm_log.py` 写入（开关 `enable_llm_log`）。覆盖 `call_llm`/流式 `call_llm_stream*`（think/action/act/observe/文档生成等全部走此层）以及沙箱内的 LLM 代理调用。该表同时是**每小时 token 总量控制**（`enable_llm_tph_limit`）的统计来源；`created_at` 建有索引 `ix_llm_log_created_at`（已有表在启动时自动补建），用于近 60 分钟 `SUM(total_tokens)` 查询。
+每次 LLM 调用一行，由 `data_access/llm_log.py` 写入（开关 `enable_llm_log`）。覆盖 `call_llm`/流式 `call_llm_stream*`（think/action/act/observe/文档生成等全部走此层）以及沙箱内的 LLM 代理调用。该表同时是 **LLM token 限额**（`enable_llm_token_limit`）与**用户/游客 token 用量展示**的统计来源；`created_at` 建有索引 `ix_llm_log_created_at`（已有表在启动时自动补建），用于滚动窗口 `SUM(total_tokens)` 查询。
 
 ```sql
 id                INT AUTO_INCREMENT PRIMARY KEY

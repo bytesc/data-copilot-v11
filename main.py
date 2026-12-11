@@ -70,23 +70,25 @@ from data_access.observe_log import (
 from utils.perf_log import perf_api, perf_context
 from utils.sse_guard import guarded_stream
 from data_access.report_log import create_report_log_table, get_generated_files, get_generated_file_counts
-from data_access.llm_log import create_llm_log_table, get_total_tokens_last_hour, get_session_token_totals
+from data_access.llm_log import (
+    create_llm_log_table,
+    get_guest_token_usage,
+    get_user_token_usage,
+    get_session_token_totals,
+)
+from utils.token_limit import effective_token_limit
 from data_access.web_access_log import (
     create_web_access_log_table, list_web_access_logs, get_web_access_log
 )
 _ENABLE_BASE_KNOWLEDGE = config_data.get('enable_base_knowledge', True)
 _ENABLE_EDIT = config_data.get('enable_edit', True)
-_ENABLE_LLM_TPH_LIMIT = config_data.get('enable_llm_tph_limit', False)
-try:
-    _LLM_TPH_LIMIT = int(config_data.get('llm_tph_limit', 0) or 0)
-except (TypeError, ValueError):
-    _LLM_TPH_LIMIT = 0
+_ENABLE_LLM_TOKEN_LIMIT = config_data.get('enable_llm_token_limit', False)
 
 if not config_data.get('enable_code_sandbox', True):
     print("[SECURITY WARNING] enable_code_sandbox is FALSE: LLM-generated code runs in the main process with no sandbox (no isolation/limits/guard).", flush=True)
 
-# Endpoints that call the LLM, and therefore count against the hourly token
-# budget. Only these are gated; every other API is unaffected. Prefixes are
+# Endpoints that call the LLM, and therefore count against the token limit.
+# Only these are gated; every other API is unaffected. Prefixes are
 # matched so sub-paths (e.g. /api/generate-document/stream/unified/) are covered.
 _LLM_ENDPOINT_PREFIXES = (
     "/api/think/stream/",
@@ -437,36 +439,50 @@ async def limit_multipart_upload_size(request: Request, call_next):
 
 
 @app.middleware("http")
-async def enforce_llm_tph_limit(request: Request, call_next):
-    """Reject LLM endpoints once the trailing-hour token budget is exhausted.
+async def enforce_llm_token_limit(request: Request, call_next):
+    """Reject LLM endpoints once the caller's rolling-24h token budget is used up.
 
-    The check runs ONCE per API request, before any work is done, against the
-    sum of ``llm_log.total_tokens`` over the last 60 minutes. Internal LLM calls
-    of the same request (multiple calls, retries) still count toward the hour
-    total but are never re-checked. Only endpoints that call the LLM are gated;
-    non-LLM endpoints, and all requests when the feature is off or
-    ``enable_llm_log`` is false, pass through untouched.
+    The check runs ONCE per API request, before any work is done. A logged-in
+    caller is measured against their effective limit (their own
+    ``user_profile.token_limit`` when set, else ``llm_token_limit_default``); a
+    guest against ``llm_token_limit_guest`` (the COMBINED guest usage, since
+    guests share uid=NULL). The usage value is that caller's
+    ``llm_log.total_tokens`` over the trailing 24 hours. Internal LLM calls of the
+    same request (multiple calls, retries) still count toward the total but are
+    never re-checked. Only endpoints that call the LLM are gated; non-LLM
+    endpoints, and all requests when the feature is off, the limit is 0
+    (unlimited), or ``enable_llm_log`` is false, pass through untouched.
     """
     if (
-        _ENABLE_LLM_TPH_LIMIT
-        and _LLM_TPH_LIMIT > 0
+        _ENABLE_LLM_TOKEN_LIMIT
         and config_data.get("enable_llm_log", True)
         and request.method == "POST"
         and _is_llm_endpoint(request.url.path)
     ):
-        used = await run_in_threadpool(get_total_tokens_last_hour)
-        if used >= _LLM_TPH_LIMIT:
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "error": (
-                        "LLM hourly token limit reached "
-                        f"({used}/{_LLM_TPH_LIMIT} tokens in the last hour). "
-                        "Please try again later."
-                    ),
-                    "code": "llm_tph_limit",
-                },
-            )
+        principal = await run_in_threadpool(resolve_principal, request, False)
+        uid = principal.uid if principal else None
+        limit = await run_in_threadpool(effective_token_limit, uid)
+        if limit > 0:
+            if uid is None:
+                used = (await run_in_threadpool(get_guest_token_usage)).get(
+                    "last_24h_tokens", 0
+                )
+            else:
+                used = (await run_in_threadpool(get_user_token_usage, uid)).get(
+                    "last_24h_tokens", 0
+                )
+            if used >= limit:
+                return JSONResponse(
+                    status_code=429,
+                    content={
+                        "error": (
+                            "LLM token limit reached "
+                            f"({used}/{limit} tokens in the last 24 hours). "
+                            "Please try again later."
+                        ),
+                        "code": "llm_token_limit",
+                    },
+                )
     return await call_next(request)
 
 

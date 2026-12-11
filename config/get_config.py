@@ -148,7 +148,7 @@ _OPTIONAL_SPECS = {
     "allow_guest": ("bool", True),
     "enable_code_sandbox": ("bool", True),
     "enable_llm_log": ("bool", True),
-    "enable_llm_tph_limit": ("bool", False),
+    "enable_llm_token_limit": ("bool", False),
     "enable_perf_log": ("bool", False),
     "enable_sandbox_log": ("bool", True),
     "enable_web_access_log": ("bool", True),
@@ -157,7 +157,12 @@ _OPTIONAL_SPECS = {
     "sql_socket_timeout": ("number", 300),
     "image_max_dimension": ("int", 1568),
     "max_steps": ("int", 0),
-    "llm_tph_limit": ("int", 0),
+    # Per-user / guest LLM token limits over the rolling 24h window (see
+    # enable_llm_token_limit). A deliberately large default so enabling the
+    # switch does not throttle anyone until an operator sets a real value.
+    # 0 means unlimited.
+    "llm_token_limit_default": ("int", 1000000000),
+    "llm_token_limit_guest": ("int", 1000000000),
     # Enumerations
     "image_downsample": (("all", "except_observe", "generated_only", "none"), "except_observe"),
 }
