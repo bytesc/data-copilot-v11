@@ -85,7 +85,8 @@ def get_db_query_guide_db(key=None, threshold=0.3):
 def get_guide_db(guide_type, key=None, threshold=0.3):
     """Read guide rows of one ``guide_type`` from the unified ``guide`` table.
 
-    ``guide_type`` is one of ``code`` / ``think`` / ``doc``. Returns a mapping
+    ``guide_type`` is one of ``code`` / ``think`` / ``doc`` / ``action`` /
+    ``observe``. Returns a mapping
     ``{key: {"id": ..., "value": ...}}``. When ``key`` is given, only entries
     whose key is similar enough (SequenceMatcher ratio >= ``threshold``) are
     returned; otherwise the whole type is returned.

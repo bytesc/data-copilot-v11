@@ -58,8 +58,10 @@ static_path: "http://127.0.0.1:8019/"
 enable_auth: true
 # allow_guest - true (default): unauthenticated visitors may CHAT/query as guests.
 #                false: force login - every chat/query/upload API requires a valid
-#                token (guests get 401 / are redirected to /login). Only
-#                /api/config and /api/models/ stay public so the SPA can boot.
+#                token (guests get 401 / are redirected to /login). Only the SPA
+#                bootstrap and doc-workspace READ endpoints stay public:
+#                /api/config, /api/models/ and /api/doc-workspace/files|file/ (the
+#                doc-workspace save/outline/drafts routes stay login-gated).
 # Ignored when enable_auth is false (everyone is a guest in that mode).
 allow_guest: true
 auth:

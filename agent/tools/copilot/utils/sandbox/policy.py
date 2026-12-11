@@ -38,7 +38,7 @@ BLOCKED_MODULE_ROOTS = {
     "doc_workspace", "vue_front",
 }
 
-# Deny-by-default: generated code may only import these roots. The executore
+# Deny-by-default: generated code may only import these roots. The executor
 # injects exactly this set into ``func`` so legitimate generated code keeps
 # working, while any other import is rejected.
 ALLOWED_MODULE_ROOTS = {

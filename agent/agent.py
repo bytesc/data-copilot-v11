@@ -93,8 +93,6 @@ if _INJECTED_MODULE_ROOTS != ALLOWED_MODULE_ROOTS:
         f"extra={sorted(_INJECTED_MODULE_ROOTS - ALLOWED_MODULE_ROOTS)}"
     )
 
-# print(get_db_info_prompt(engine, simple=True, example=False))
-
 
 def get_db():
     return get_db_info_prompt(read_only_engine, example=True, simple=True)
@@ -455,8 +453,6 @@ def generate_and_execute_stream(context_text, tables=None, retries=2,
         # functions, and such imports are rejected by the sandbox policy anyway.
         code = insert_lines_into_function(code, IMPORTANT_MODULE)
         code = insert_lines_into_function(code, THIRD_MODULE)
-        # code += " err test "
-        # print("\n[Generated Code]:\n", code)
 
         yield {"type": "chunk", "sub_type": "code_complete", "content": code, "phase": "act", "sub_phase": "code"}
 

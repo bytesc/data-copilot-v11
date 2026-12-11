@@ -61,9 +61,9 @@ _ACTION_DESCRIPTIONS = {
     "ask_choice": """- ask_choice: {"action": "ask_choice", "text": "Your question here...", "choices": ["option1", "option2"]}
   Give user some choices to choice only one of them.""",
     "summary_and_pause": """- summary_and_pause: {"action": "summary_and_pause", "text": "Your progress summary here..."}
-  Output some text and stop the pipline.""",
+  Output some text and stop the pipeline.""",
     "attempt_completion": """- attempt_completion: {"action": "attempt_completion", "text": "Your final results here..."}
-  Output some text and stop the pipline in case of completion.""",
+  Output some text and stop the pipeline in case of completion.""",
     "generate_document": """- generate_document: {"action": "generate_document", "title": "report_title"}
   Generate a complete business summary document based on the full conversation history. The title specifies the document title. The document is always saved as .md, with .docx and .pdf generated on a best-effort basis. Use this when the user asks to generate a report or document.""",
     "select_images": """- select_images: {"action": "select_images", "images": [{"path": "xxx.png", "reason": "..."}]}

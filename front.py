@@ -61,7 +61,7 @@ app = FastAPI(title="front.py - Lightweight Frontend Proxy", lifespan=lifespan)
 
 # Every proxied path is forwarded to the main backend, including /auth/*: the
 # backend transparently relays /auth/* to the standalone authserver (see the
-# ``proxy_auth`` route in main.py). The authservice is therefore never reachable
+# ``proxy_auth`` route in main.py). The authserver is therefore never reachable
 # through this front proxy directly.
 PROXY_PATHS = ("/api", "/upload-csv", "/upload-txt", "/tmp_imgs", "/auth")
 # All backend SSE (text/event-stream) routes end in "/stream/" (for example

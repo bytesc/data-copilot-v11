@@ -63,9 +63,6 @@ IMPORTANT_FUNC = [
     "load_data", "get_save_image_path"
 ]
 
-# FUNCTION_INFO = {key: func.__doc__ for key, func in FUNCTION_DICT.items()}
-# ASSIST_FUNCTION_INFO = {key: ' '.join(func.__doc__ for func in funcs) for key, funcs in ASSIST_FUNCTION_DICT.items()}
-
 FUNCTION_DESCRIPTION = {
     key: '\n'.join(func.__doc__.splitlines()[1:4]) for key, func in FUNCTION_DICT.items()
 }

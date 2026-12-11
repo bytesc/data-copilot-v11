@@ -108,10 +108,11 @@ def _is_llm_endpoint(path):
 
 
 # Endpoints that persist the conversation/logs against a ``session_id``. A request
-# without one used to run normally but write nothing (the session/operation/llm
-# writers all early-return on an empty id), so reject it up front instead of
-# silently dropping the history. ``/api/generate-document/yaml-to-prompt/`` is
-# deliberately excluded: it only builds a prompt and never touches a session.
+# without one used to run normally but write no history: the session and operation
+# writers early-return on an empty id, while the llm_log writer still records the
+# call with a NULL session_id (used for guest token accounting). Reject it up front
+# instead of silently dropping the history. ``/api/generate-document/yaml-to-prompt/``
+# is deliberately excluded: it only builds a prompt and never touches a session.
 _SESSION_REQUIRED_PREFIXES = (
     "/api/think/stream/",
     "/api/action/stream/",
@@ -218,8 +219,6 @@ if _ENABLE_BASE_KNOWLEDGE:
     create_base_knowledge_table()
     create_guide_table()
 
-# DATABASE_URL = config_data['mysql']
-# engine = sqlalchemy.create_engine(DATABASE_URL)
 
 app = FastAPI()
 

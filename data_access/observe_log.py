@@ -39,19 +39,6 @@ observe_session_log = Table(
 _SESSION_ID_UNIQUE_INDEX = "uniq_observe_session_id"
 
 
-def _persist_session_record():
-    """Whether this request's queryable session records should be stored.
-
-    Always true: guest (unauthenticated) conversations are persisted with
-    ``uid = NULL``, so an admin can review them and a guest can reopen a specific
-    conversation by its ``session_id``. Visibility is enforced on the read
-    side instead: the session *list* stays login-only, and a by-id read lets a
-    guest see only uid-less (guest) sessions (see ``main._can_read_session``).
-    A logged-in user still sees only their own rows.
-    """
-    return True
-
-
 def create_observe_log_tables():
     metadata.create_all(sys_engine)
     ensure_column(sys_engine, "observe_session_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
@@ -86,11 +73,9 @@ def _owner_matches(existing_uid, current_uid) -> bool:
 def log_observe_session(session_id, question="", status="active"):
     if not session_id:
         return
-    # Persistence policy (see _persist_session_record): guests are persisted too,
-    # with uid = NULL, so an admin can review them and a guest can reopen the
-    # conversation by its session_id.
-    if not _persist_session_record():
-        return
+    # Guests are persisted too, with uid = NULL, so an admin can review them and a
+    # guest can reopen the conversation by its session_id (visibility is enforced
+    # on the read side; see main._can_read_session).
     uid = get_current_uid()
     try:
         with sys_engine.connect() as conn:
@@ -141,10 +126,8 @@ def log_observe_session(session_id, question="", status="active"):
 def save_session_context(session_id, conversation_history, trimmed_context):
     if not session_id:
         return
-    # Persistence policy (see _persist_session_record): guests are persisted too
-    # (uid = NULL); by-id read access is restricted separately.
-    if not _persist_session_record():
-        return
+    # Guests are persisted too (uid = NULL); by-id read access is restricted on the
+    # read side (see main._can_read_session).
     uid = get_current_uid()
     try:
         history_json = json.dumps(conversation_history or [], ensure_ascii=False)
