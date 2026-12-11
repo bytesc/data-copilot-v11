@@ -230,6 +230,8 @@ proxy_pass http://host.docker.internal:8019;   # backend（含 /auth/*）
 **改端口** —— 同步改对应 compose 文件的 `ports`；改后端/ authserver 端口时同时改 `docker/nginx.conf` 的
 `host.docker.internal:<后端端口>` 与示例 config 的 `auth.*`、各库 DSN。
 
+> 三个服务端口（前端 / 后端 / authserver）的**逐文件改动清单**见文末 [「端口与默认值（均可修改）」](#端口与默认值均可修改)。
+
 > 前端只改宿主发布端口（映射左侧，容器内仍为 8020）时，`nginx.conf` 的 `listen` 不用动。
 
 前端 `http://localhost:8020/`，后端 `http://localhost:8019/`。
@@ -261,6 +263,8 @@ FRONT_PORT = <前端端口>
 ```
 
 > 这里指前端端口；后端端口只需改 `config.yaml` 的 `server_port`，`BACKEND_URL` 留空会自动跟随。
+>
+> 三个服务端口（前端 / 后端 / authserver）的**逐文件改动清单**见文末 [「端口与默认值（均可修改）」](#端口与默认值均可修改)。
 
 改 `config.yaml` 后重启 `python main.py`。
 
@@ -320,14 +324,62 @@ mysql -u root -p -e "CREATE USER IF NOT EXISTS 'readonly'@'%' IDENTIFIED BY '123
 
 ## 端口与默认值（均可修改）
 
+对外只有**三个服务端口**（数据库端口属数据层，见本节末尾）：
+
+- 前端 `8020`、后端 `8019`、authserver `9001`。
+- 数据流：`前端 → 后端 → authserver`（前端不直连 authserver）。
+
+| 服务 | 默认端口 | 对外地址示例 |
+|------|----------|--------------|
+| 前端 | **8020** | `http://localhost:8020/` |
+| 后端 | **8019** | `http://localhost:8019/` |
+| authserver | **9001** | 仅后端访问（`http://127.0.0.1:9001`） |
+
+下面按“改哪个端口要动哪些文件”列出（只列运行时真正读取的文件；`Docker` 行仅容器部署需同步，`仅 dev` 行只在 `npm run dev` 时需要）。
+
+### 改「后端端口」（默认 8019）
+
+| 文件 | 改什么 | 场景 |
+|------|--------|------|
+| `config/config.yaml` | `server_port` | 必改（生效点；直跑与 `front.py` 都读它） |
+| `config/config.yaml` | `static_path` | 若对外经后端端口访问；若只经前端暴露则填前端端口 |
+| `docker/docker-compose.backend.yml` | `ports: "8019:8019"` + healthcheck 里的 `127.0.0.1:8019` | Docker |
+| `docker/nginx.conf` | 5 处 `proxy_pass http://host.docker.internal:8019;`（`/auth/`、`/api/`、`/upload-csv/`、`/upload-txt/`、`/tmp_imgs/`） | Docker |
+| `vue-front/.env` | `DEV_PROXY_TARGET=http://127.0.0.1:<后端端口>` | 仅 dev |
+| `docker/Dockerfile.backend` | `EXPOSE 8019` | Docker（声明性，可改可不改） |
+
+> `front.py` **不用改**：`BACKEND_URL` 留空时按 `config.yaml` 的 `server_host` / `server_port` 自动推导。
+
+### 改「前端端口」（默认 8020）
+
+| 文件 | 改什么 | 场景 |
+|------|--------|------|
+| `front.py` | `FRONT_PORT = 8020` | 直跑 |
+| `docker/nginx.conf` | `listen 8020;` | Docker |
+| `docker/docker-compose.frontend.yml` | `ports: "8020:8020"` | Docker |
+| `config/config.yaml` | `static_path` | 若对外经前端端口访问，须与前端端口一致 |
+
+> `docker/nginx.conf` 里的 `proxy_pass ...:8019` 是**后端**端口，不随前端端口改动。
+
+### 改「authserver 端口」（默认 9001）
+
+| 文件 | 改什么 | 场景 |
+|------|--------|------|
+| `authserver/auth_config.yaml` | `server.port` | 必改（生效点） |
+| `config/config.yaml` | `auth.base_url` + `auth.jwks_url` | 必改（后端唯一指向 authserver 处） |
+| `docker/docker-compose.auth.yml` | `ports: "9001:9001"` + healthcheck `127.0.0.1:9001/health` | Docker |
+| `docker/Dockerfile.auth` | `EXPOSE 9001` | Docker（声明性） |
+
+> 前端侧（`docker/nginx.conf` / `front.py` / `vue-front/.env` / `vue-front/vite.config.js`）**一概不动**——前端不直连 authserver。
+
+> **Docker 注意**：以上 `config.yaml` / `auth_config.yaml` / `nginx.conf` 都是构建时打进镜像的，改端口后必须 `--build` 重建对应镜像并重建容器（`restart` 不会生效）。
+
+### 数据库端口（属数据层，与上面三个服务端口相互独立）
+
 | 端口 | 默认 | 改哪里 |
 |------|------|--------|
-| 后端 | `8019` | `config/config.yaml` 的 `server_port`（Docker 还要同步 `docker/nginx.conf` 的反代端口、`docker-compose.backend.yml` 的 `ports` 与 `healthcheck`） |
-| authserver | `9001` | `authserver/auth_config.yaml` 的 `server.port`（Docker 还要同步 `docker-compose.auth.yml` 的 `ports`、`config/config.yaml` 的 `auth.base_url`/`auth.jwks_url`；前端不直连，故无需改 nginx） |
-| 前端（Docker） | `8020` | `docker/docker-compose.frontend.yml` 的 `ports`、`docker/nginx.conf` 的 `listen` |
-| 前端（front.py） | `8020` | `front.py` 的 `FRONT_PORT` |
-| querydb 宿主发布 | `3307` | `docker/docker-compose.querydb.yml` 的 `ports`（同步示例 config 的 `mysql`/`mysql_readonly` DSN 端口） |
-| sysdb 宿主发布 | `3308` | `docker/docker-compose.sysdb.yml` 的 `ports`（同步示例 config 的 `mysql_sys` DSN 端口） |
+| querydb 宿主发布 | `3307` | `docker/docker-compose.querydb.yml` 的 `ports`（同步 `config/config.yaml` 的 `mysql` / `mysql_readonly` DSN 端口） |
+| sysdb 宿主发布 | `3308` | `docker/docker-compose.sysdb.yml` 的 `ports`（同步 `config/config.yaml` 的 `mysql_sys` DSN 端口） |
 | authdb 宿主发布 | `3309` | `docker/docker-compose.authdb.yml` 的 `ports`（同步 `authserver/auth_config.yaml` 的 `auth_mysql` DSN 端口） |
 | MySQL 容器内 | `3306` | 三个库 compose 文件的 `ports` 右侧 |
 

@@ -35,7 +35,7 @@ cd authserver
 cp auth_config.example.yaml auth_config.yaml   # Windows: copy auth_config.example.yaml auth_config.yaml
 # 编辑 auth_config.yaml，填入 auth_mysql 连接串等真实值
 pip install -r requirements.txt
-python server.py            # 监听 auth_config.yaml 的 server.host/port（默认 0.0.0.0:9001）
+python server.py            # 监听 auth_config.yaml 的 server.host/port（host 缺省 0.0.0.0；port 必填）
 ```
 
 首次启动会自动：

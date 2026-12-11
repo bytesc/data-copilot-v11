@@ -26,7 +26,7 @@ _JWT_DEFAULTS = {
     "private_key_file": "keys/jwt_private.pem",
     "public_key_file": "keys/jwt_public.pem",
 }
-_SERVER_DEFAULTS = {"host": "0.0.0.0", "port": 9001}
+_SERVER_DEFAULTS = {"host": "0.0.0.0"}
 _DEFAULTS = {
     "service_token_file": "auth_service_token.txt",
     "login_max_failures": 8,
@@ -88,8 +88,8 @@ def load_config(path=CONFIG_PATH):
         server = {}
     if "host" in server and not _is_nonempty_str(server.get("host")):
         problems.append("'server.host' must be a non-empty string")
-    if "port" in server and _valid_port(server.get("port")) is None:
-        problems.append("'server.port' must be an integer between 1 and 65535")
+    if _valid_port(server.get("port")) is None:
+        problems.append("'server.port' is required (an integer between 1 and 65535)")
 
     jwt_cfg = cfg.get("jwt")
     if jwt_cfg is not None and not isinstance(jwt_cfg, dict):

@@ -858,6 +858,6 @@ if __name__ == "__main__":
     uvicorn.run(
         app,
         host=server.get("host", "0.0.0.0"),
-        port=int(server.get("port", 9001)),
+        port=int(server["port"]),
         loop="asyncio",
     )
