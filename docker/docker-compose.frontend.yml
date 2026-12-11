@@ -1,8 +1,8 @@
 # 独立部署之一：前端（nginx + Vue SPA）。
-# 单个独立容器，监听容器内 8038，并把 8038 发布到宿主机。
-# 与后端/authserver 完全解耦：无共享网络，通过宿主机发布端口反代——
-# /api/、/upload-*、/tmp_imgs/ 反代到 host.docker.internal:8008（backend），
-# /auth/ 反代到 host.docker.internal:9000（authserver）。
+# 单个独立容器，监听容器内 8020，并把 8020 发布到宿主机。
+# 与后端完全解耦：无共享网络，通过宿主机发布端口反代——
+# /api/、/upload-*、/tmp_imgs/ 与 /auth/ 全部反代到 host.docker.internal:8019（backend）；
+# /auth/ 由后端再透明转发给 authserver，因此本容器不直接连接 authserver。
 services:
   frontend:
     build:
@@ -11,8 +11,8 @@ services:
     container_name: data-copilot-frontend
     restart: unless-stopped
     ports:
-      # 宿主机发布端口（容器内始终 8038）。
-      - "8038:8038"
-    # 让容器内能用 host.docker.internal 访问宿主机上已发布的后端(8008)与 authserver(9000)。
+      # 宿主机发布端口（容器内始终 8020）。
+      - "8020:8020"
+    # 让容器内能用 host.docker.internal 访问宿主机上已发布的后端(8019)。
     extra_hosts:
       - "host.docker.internal:host-gateway"

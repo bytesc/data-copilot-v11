@@ -16,6 +16,6 @@ RUN sed -i -E \
     -e 's#@(localhost|127[.]0[.]0[.]1)/#@host.docker.internal/#g' \
     auth_config.yaml
 
-EXPOSE 9000
+EXPOSE 9001
 
 CMD ["python", "server.py"]

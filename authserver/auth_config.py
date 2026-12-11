@@ -26,7 +26,7 @@ _JWT_DEFAULTS = {
     "private_key_file": "keys/jwt_private.pem",
     "public_key_file": "keys/jwt_public.pem",
 }
-_SERVER_DEFAULTS = {"host": "0.0.0.0", "port": 9000}
+_SERVER_DEFAULTS = {"host": "0.0.0.0", "port": 9001}
 _DEFAULTS = {
     "service_token_file": "auth_service_token.txt",
     "login_max_failures": 8,

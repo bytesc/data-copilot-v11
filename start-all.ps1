@@ -6,7 +6,8 @@
 # 网络 —— 因此完全保留「6 个独立单容器、走宿主机发布端口互访」的现有模型。
 #
 # 顺序：querydb -> sysdb -> authdb -> auth -> backend -> frontend
-#   依赖：backend 等 querydb/sysdb/auth；authserver 等 authdb；frontend 等 backend/auth。
+#   依赖：backend 等 querydb/sysdb/auth；authserver 等 authdb；frontend 等 backend。
+#   （前端只连 backend，backend 再把 /auth/* 透明转发给 authserver。）
 #
 # 用法：
 #   .\start-all.ps1                 # 一键启动（不重建镜像）
@@ -85,7 +86,7 @@ switch ($Action) {
     'up' {
         Assert-Prereqs
         foreach ($s in $stacks) { Start-One -Stack $s }
-        Write-Host "`n完成。前端 http://localhost:8038/ ，后端 http://localhost:8008/ ，authserver :9000 。" -ForegroundColor Green
+        Write-Host "`n完成。前端 http://localhost:8020/ ，后端 http://localhost:8019/ ，authserver :9001 。" -ForegroundColor Green
     }
     'restart' {
         Assert-Prereqs

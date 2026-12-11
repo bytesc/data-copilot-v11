@@ -63,7 +63,7 @@ case "$ACTION" in
     assert_prereqs
     for i in "${!PROJECTS[@]}"; do start_one "$i"; done
     echo
-    echo "完成。前端 http://localhost:8038/ ，后端 http://localhost:8008/ ，authserver :9000 。"
+    echo "完成。前端 http://localhost:8020/ ，后端 http://localhost:8019/ ，authserver :9001 。"
     ;;
   restart)
     assert_prereqs

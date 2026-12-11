@@ -33,7 +33,7 @@ from utils.context_trim import cap_text, stream_with_context_retry
 STATIC_URL = config_data['static_path']
 
 # Matches a link to a local ``tmp_imgs`` image served from this project's own
-# ``static_path`` (e.g. ``http://127.0.0.1:8008/tmp_imgs/xxx.png``). The char class
+# ``static_path`` (e.g. ``http://127.0.0.1:8019/tmp_imgs/xxx.png``). The char class
 # stops at whitespace/quotes/brackets so a URL inside markdown ``](...)`` or an
 # HTML attribute is captured cleanly.
 _OWN_STATIC_IMAGE_RE = re.compile(

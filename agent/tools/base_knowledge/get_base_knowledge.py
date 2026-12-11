@@ -14,8 +14,10 @@ _DOCS_DIR = os.path.join(_KNOWLEDGE_DIR, "knowledge_docs")
 
 
 def _read_doc(filename):
+    filepath = os.path.join(_DOCS_DIR, filename)
+    if not os.path.exists(filepath):
+        return ""
     try:
-        filepath = os.path.join(_DOCS_DIR, filename)
         with open(filepath, "r", encoding="utf-8") as f:
             content = f.read()
             if content.strip() != "":

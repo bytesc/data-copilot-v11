@@ -24,15 +24,15 @@
 ```mermaid
 flowchart LR
   FE["浏览器 SPA<br/>localStorage 存 access/refresh"]
-  NG["网关 nginx / front.py<br/>/auth → authserver, /api → 主后端"]
-  AUTH["authserver :9000<br/>持私钥，签/验 token"]
-  SYS["主后端 :8008 (sys 服务器)<br/>持公钥验签 + 聚合用户管理"]
+  NG["网关 nginx / front.py<br/>/auth 与 /api 全部 → 主后端"]
+  AUTH["authserver :9001<br/>持私钥，签/验 token"]
+  SYS["主后端 :8019 (sys 服务器)<br/>持公钥验签 + 聚合用户管理 + /auth/* 透明转发"]
   ADB[("鉴权库<br/>data_copilot_v11_land_auth")]
   SDB[("系统库 mysql_sys<br/>user_profile")]
 
   FE --> NG
-  NG --> AUTH
   NG --> SYS
+  SYS -->|"/auth/* 透明转发"| AUTH
   AUTH --> ADB
   SYS --> SDB
   SYS -.->|"首次验签时拉取 JWKS 并缓存"| AUTH
@@ -41,6 +41,8 @@ flowchart LR
 ```
 
 - 两个进程、两个（或更多）库；**三个数据库可在不同主机**，故一切跨库关联都在应用层用 uid 完成。
+- **前端只连后端**：浏览器只访问主后端；`/auth/*`（登录/注册/刷新/登出/改密/JWKS）由主后端
+  **透明转发**到 authserver（`main.py` 的 `proxy_auth` 路由），authserver 不暴露给浏览器。
 - 服务端之间：主后端 → authserver 用共享 **service token**（配置在文件里，不进浏览器）。
 
 ---
@@ -123,12 +125,13 @@ flowchart LR
 ## 6. 主要流程
 
 **登录**
-1. `POST /auth/login {username|email, password}` → authserver 校验口令、发 access + refresh。
+1. `POST /auth/login {username|email, password}` → 主后端透明转发到 authserver 校验口令、发 access + refresh
+   （浏览器只连主后端，不直连 authserver）。
 2. 前端 `auth.js` 存 localStorage；之后每个请求由 fetch 拦截器加 `Authorization: Bearer`。
 3. `GET /api/config`（带 token）返回 `role`/`is_admin`/有效 `enable_edit`，前端显示对应导航。
 
 **刷新**
-- `/api/*` 返回 401 → 前端调 `POST /auth/refresh {refresh_token}` → 拿新 access(+新 refresh) → 重试原请求；
+- `/api/*` 返回 401 → 前端调 `POST /auth/refresh {refresh_token}`（经主后端转发）→ 拿新 access(+新 refresh) → 重试原请求；
   失败则清空会话并跳 `/login`。
 
 **编辑鉴权**
@@ -149,8 +152,8 @@ flowchart LR
 enable_auth: true                 # false = 完全无登录（guest，等同改造前）
 allow_guest: true                 # false = 强制登录：chat/查询接口也需登录，游客被拒
 auth:
-  base_url: "http://127.0.0.1:9000"
-  jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"
+  base_url: "http://127.0.0.1:9001"
+  jwks_url: "http://127.0.0.1:9001/auth/.well-known/jwks.json"
   issuer: "data-copilot-auth"
   audience: "data-copilot-api"
   service_token_file: "auth_service_token.txt"   # 与 authserver 两端一致（.gitignore）
@@ -167,13 +170,14 @@ auth:
 ## 8. 启动与部署
 
 ```bash
-cd authserver && pip install -r requirements.txt && python server.py   # :9000
-python main.py                                                        # :8008
+cd authserver && pip install -r requirements.txt && python server.py   # :9001
+python main.py                                                        # :8019
 ```
 
 - authserver 首启：生成 RS256 密钥 → 建鉴权库（缺失时）→ 建表 → 种子 admin（首登强制改密）。
 - Docker：`docker/docker-compose.auth.yml` 单独跑 `auth` 容器、前端 `nginx` 将 `/auth/` 反代到
-  `host.docker.internal:9000`；后端镜像构建时把 `auth.base_url` / `auth.jwks_url` 里的 loopback 主机
+  `host.docker.internal:8019`（主后端），主后端再透明转发到 authserver
+  （`host.docker.internal:9001`）；后端镜像构建时把 `auth.base_url` / `auth.jwks_url` 里的 loopback 主机
   改写为 `host.docker.internal`（端口照抄，改 authserver 端口无需动 `Dockerfile.backend`）。
 - 回退：`enable_auth: false` 后重启主后端。
 

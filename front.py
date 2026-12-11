@@ -17,15 +17,15 @@ from config.get_config import config_data
 # ============================================================================
 # 后端地址。留空则按 config/config.yaml 的 server_host / server_port 推导
 # （"0.0.0.0"/"::"/空 host 会按 127.0.0.1 处理，因为那是监听地址而非可连接目标）。
-# 需要指向另一台机器/端口时才填写，例如 "http://10.0.0.5:8008"。
+# 需要指向另一台机器/端口时才填写，例如 "http://10.0.0.5:8019"。
 BACKEND_URL = ""
-# 鉴权服务（authserver）地址；/auth/* 请求反代到这里而不是主后端。
-# 留空则按 config/config.yaml 的 auth.base_url 推导（与主后端保持同一地址），
-# 未配置 auth 段时回退到 authserver 的默认地址 http://127.0.0.1:9000。
-AUTH_URL = ""
 FRONT_HOST = "0.0.0.0"     # 反代监听地址
-FRONT_PORT = 8010          # 反代监听端口
+FRONT_PORT = 8020          # 反代监听端口
 PROXY_TIMEOUT = 600.0      # 反代到后端的超时秒数（含 SSE 流；长任务可调大）
+# ============================================================================
+# 说明：/auth/* 与 /api/*、/upload-*、/tmp_imgs/* 一视同仁，全部反代到主后端；
+# 主后端再把 /auth/* 透明转发给独立 authserver（见 main.py 的 proxy_auth 路由）。
+# 因此 authserver 不暴露给浏览器，前端只连后端一条路。
 # ============================================================================
 
 _bind_host = config_data.get("server_host", "127.0.0.1")
@@ -36,9 +36,6 @@ _host = "127.0.0.1" if _bind_host in ("0.0.0.0", "::", "") else _bind_host
 _port = config_data["server_port"]
 if not BACKEND_URL:
     BACKEND_URL = f"http://{_host}:{_port}"
-_auth_cfg = config_data.get("auth") if isinstance(config_data.get("auth"), dict) else {}
-if not AUTH_URL:
-    AUTH_URL = str(_auth_cfg.get("base_url") or "http://127.0.0.1:9000")
 DIST_DIR = Path(__file__).parent / "vue-front" / "dist"
 DIST_ROOT = DIST_DIR.resolve()
 
@@ -52,19 +49,20 @@ def _safe_dist_file(rel: str):
     return candidate if candidate.is_file() else None
 
 client = httpx.AsyncClient(base_url=BACKEND_URL, timeout=PROXY_TIMEOUT)
-# Separate client for the standalone auth service (/auth/*).
-auth_client = httpx.AsyncClient(base_url=AUTH_URL, timeout=PROXY_TIMEOUT)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     yield
     await client.aclose()
-    await auth_client.aclose()
 
 
 app = FastAPI(title="front.py - Lightweight Frontend Proxy", lifespan=lifespan)
 
+# Every proxied path is forwarded to the main backend, including /auth/*: the
+# backend transparently relays /auth/* to the standalone authserver (see the
+# ``proxy_auth`` route in main.py). The authservice is therefore never reachable
+# through this front proxy directly.
 PROXY_PATHS = ("/api", "/upload-csv", "/upload-txt", "/tmp_imgs", "/auth")
 # All backend SSE (text/event-stream) routes end in "/stream/" (for example
 # "/api/think/stream/" and "/api/generate-document/stream/unified/"), so they
@@ -128,13 +126,6 @@ def _build_target(path: str, request: Request) -> str:
     return f"{path}?{query}" if query else path
 
 
-def _target_backend(path: str):
-    """Pick the upstream client + base url: /auth/* -> authserver, else backend."""
-    if path == "/auth" or path.startswith("/auth/"):
-        return auth_client, AUTH_URL
-    return client, BACKEND_URL
-
-
 def _forward_headers(request: Request) -> dict:
     headers = {}
     for key, value in request.headers.items():
@@ -193,10 +184,9 @@ async def proxy_request(path: str, request: Request) -> Response:
     target = _build_target(path, request)
     body = await request.body()
     headers = _forward_headers(request)
-    backend_client, backend_url = _target_backend(path)
 
     try:
-        resp = await backend_client.request(
+        resp = await client.request(
             method=request.method,
             url=target,
             headers=headers,
@@ -210,7 +200,7 @@ async def proxy_request(path: str, request: Request) -> Response:
         )
     except httpx.ConnectError:
         return Response(
-            content=f'{{"error":"Cannot connect to backend at {backend_url}{path}"}}',
+            content=f'{{"error":"Cannot connect to backend at {BACKEND_URL}{path}"}}',
             status_code=502,
             media_type="application/json",
         )
@@ -226,14 +216,13 @@ async def proxy_stream(path: str, request: Request) -> Response:
     target = _build_target(path, request)
     body = await request.body()
     headers = _forward_headers(request)
-    backend_client, backend_url = _target_backend(path)
 
     # Open the upstream stream before building the response so the backend's real
     # status code and headers are propagated. Opening it lazily (inside the
     # generator, as before) flattened every 4xx/5xx from a streaming route to
     # 200 + text/event-stream, so the frontend (which checks response.ok) treated
     # an error body as a live SSE stream and silently emitted nothing.
-    stream = backend_client.stream(
+    stream = client.stream(
         method=request.method,
         url=target,
         headers=headers,
@@ -243,7 +232,7 @@ async def proxy_stream(path: str, request: Request) -> Response:
         resp = await stream.__aenter__()
     except httpx.ConnectError:
         return Response(
-            content=f'{{"error":"Cannot connect to backend at {backend_url}{path}"}}',
+            content=f'{{"error":"Cannot connect to backend at {BACKEND_URL}{path}"}}',
             status_code=502,
             media_type="application/json",
         )

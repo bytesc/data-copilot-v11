@@ -4,7 +4,7 @@
 
 ```yaml
 # 服务端口与绑定地址
-server_port: 8008
+server_port: 8019
 server_host: "0.0.0.0"
 
 # 用户业务数据库（用于查询分析，同时供需修改数据库的功能使用，如建表、改注释、导入）
@@ -26,9 +26,9 @@ sql_query_timeout: 60
 # 缺省（未配置）时取代码默认值 300；设为 0 则关闭。
 sql_socket_timeout: 300
 
-# 静态文件 URL 前缀（部署时改为服务器实际地址，如 http://your-server-ip:8038/）
+# 静态文件 URL 前缀（部署时改为服务器实际地址，如 http://your-server-ip:8020/）
 # 以本文件为唯一来源；主进程不读取任何环境变量（唯一例外是沙箱子进程，经 CODE_EXEC_CONFIG 读取瘦身配置，见下）。
-static_path: "http://127.0.0.1:8008/"
+static_path: "http://127.0.0.1:8019/"
 # 静态文件固定存储在项目根目录 tmp_imgs/ 下（不可配置）
 
 # 大模型（多模型配置，前端可选择切换，列表第一个为默认）
@@ -94,8 +94,8 @@ enable_edit: true             # 数据/知识编辑（设为 false 时前端隐�
 enable_auth: true             # 鉴权总开关：true 时编辑类接口需 admin 登录；false 回退旧行为（仅受 enable_edit 控制）
 allow_guest: true             # false 时强制登录：所有 chat/查询/上传接口都需登录，游客被拒（401/跳 /login）；enable_auth=false 时忽略
 auth:                         # 鉴权服务集成（enable_auth=true 时 jwks_url/issuer/audience/service_token_file 四项必填；base_url 缺失不中止启动，但内部调用会 503，建议填）
-  base_url: "http://127.0.0.1:9000"                       # authserver 地址（内部调用）
-  jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"  # 公钥集（本地验签）
+  base_url: "http://127.0.0.1:9001"                       # authserver 地址（内部调用 + /auth/* 透明反代目标）
+  jwks_url: "http://127.0.0.1:9001/auth/.well-known/jwks.json"  # 公钥集（本地验签）
   issuer: "data-copilot-auth"
   audience: "data-copilot-api"
   service_token_file: "auth_service_token.txt"            # 与 authserver 共享的内部凭证
@@ -213,18 +213,16 @@ network:              # 运行期网络白名单（子进程 audit hook）
 
 ```env
 VITE_API_BASE=/api
-DEV_PROXY_TARGET=http://127.0.0.1:8008
-DEV_AUTH_TARGET=http://127.0.0.1:9000
+DEV_PROXY_TARGET=http://127.0.0.1:8019
 ```
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
 | `VITE_API_BASE` | `/api` | API 路径前缀（`VITE_` 前缀会被注入到客户端产物） |
-| `DEV_PROXY_TARGET` | `http://127.0.0.1:8008` | **仅** `npm run dev` 的 Vite 反向代理目标；非 `VITE_` 前缀，不注入客户端。可用同名进程环境变量覆盖（容器内 dev 用，见 [`../vue-front/docker.md`](../vue-front/docker.md) 的 `Dockerfile.dev`） |
-| `DEV_AUTH_TARGET` | `http://127.0.0.1:9000` | **仅** `npm run dev` 时 `/auth/*` 的反代目标（authserver）；非 `VITE_` 前缀，不注入客户端 |
+| `DEV_PROXY_TARGET` | `http://127.0.0.1:8019` | **仅** `npm run dev` 的 Vite 反向代理目标；非 `VITE_` 前缀，不注入客户端。可用同名进程环境变量覆盖（容器内 dev 用，见 [`../vue-front/docker.md`](../vue-front/docker.md) 的 `Dockerfile.dev`） |
 
-`vite.config.js` 将 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs` 代理到 `DEV_PROXY_TARGET`，`/auth` 代理到 `DEV_AUTH_TARGET`
-指定的后端。生产环境由 `front.py` 或 nginx 承担相同代理职责，浏览器端一律使用**同源相对
+`vite.config.js` 将 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs` 与 `/auth` 全部代理到 `DEV_PROXY_TARGET`
+指定的后端；`/auth/*` 再由后端透明转发给 authserver。生产环境由 `front.py` 或 nginx 承担相同代理职责，浏览器端一律使用**同源相对
 地址**（`window.location.origin`），因此**不会把后端地址固化进产物**，无需为不同服务器重新构建。
 后端生成的绝对 URL（文档下载链接、聊天正文中的图表图片、交互图/CSV 链接、静态地图等）由后端
 `static_path` 拼接、经 SSE 下发后由前端渲染，部署时须把 `config/config.yaml` 的 `static_path` 设为
@@ -591,11 +589,11 @@ created_at   DATETIME      -- 记录时间
 
 | 前缀 | 代理目标 |
 |------|----------|
-| `/api` | `DEV_PROXY_TARGET`（`vue-front/.env` 中配置为 `http://127.0.0.1:8008`）|
+| `/api` | `DEV_PROXY_TARGET`（`vue-front/.env` 中配置为 `http://127.0.0.1:8019`）|
 | `/upload-csv` | 同上 |
 | `/upload-txt` | 同上 |
 | `/tmp_imgs` | 同上 |
-| `/auth` | `DEV_AUTH_TARGET`（authserver，默认 `http://127.0.0.1:9000`）|
+| `/auth` | 同上（发给后端，由后端再透明转发给 authserver；前端不直连 authserver）|
 
 路径别名: `@` → `./src`
 
@@ -622,16 +620,15 @@ python front.py
 
 | 常量 | 默认 | 说明 |
 |------|------|------|
-| `BACKEND_URL` | `""` | 后端服务地址；留空则按 `config/config.yaml` 的 `server_host`/`server_port` 推导（`0.0.0.0`/`::`/空 host 按 `127.0.0.1` 处理，即默认配置下为 `http://127.0.0.1:8008`） |
-| `AUTH_URL` | `""`（空） | authserver 地址；留空时按 `config/config.yaml` 的 `auth.base_url` 推导，未配置 `auth` 段才回退 `http://127.0.0.1:9000`；`/auth/*` 反代到这里（启用鉴权时需可达） |
+| `BACKEND_URL` | `""` | 后端服务地址；留空则按 `config/config.yaml` 的 `server_host`/`server_port` 推导（`0.0.0.0`/`::`/空 host 按 `127.0.0.1` 处理，即默认配置下为 `http://127.0.0.1:8019`） |
 | `FRONT_HOST` | `"0.0.0.0"` | 监听地址 |
-| `FRONT_PORT` | `8010` | 监听端口 |
+| `FRONT_PORT` | `8020` | 监听端口 |
 | `PROXY_TIMEOUT` | `600.0` | 反代到后端的超时秒数（含 SSE 流） |
 
-> 文档下载链接由后端 `static_path` 生成。用 `front.py` 部署时应把 `config/config.yaml` 的 `static_path` 设为 `http://<本机地址>:<FRONT_PORT>/`（端口与 `front.py` 的 `FRONT_PORT` 一致），否则下载链接指向后端 8008 端口。
+> 文档下载链接由后端 `static_path` 生成。用 `front.py` 部署时应把 `config/config.yaml` 的 `static_path` 设为 `http://<本机地址>:<FRONT_PORT>/`（端口与 `front.py` 的 `FRONT_PORT` 一致），否则下载链接指向后端 8019 端口。
 
 **功能**:
 - 从 `vue-front/dist/` 提供静态文件
-- 代理 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs` 到后端，`/auth/*` 到 authserver（`AUTH_URL`，默认按 `config.yaml` 的 `auth.base_url` 推导，无 `auth` 段时回退 `http://127.0.0.1:9000`）
+- 代理 `/api`、`/upload-csv`、`/upload-txt`、`/tmp_imgs`、`/auth/*` **全部**到后端（`BACKEND_URL`）；`/auth/*` 再由后端透明转发给 authserver
 - SSE 流式响应透传：凡是路径含 `/stream/` 的都按流式转发；文档生成中不以 `/stream/` 结尾的流式路由（`generate-yaml-outline`、`finalize`）在 `front.py` 显式列出
 - SPA fallback 到 `index.html`

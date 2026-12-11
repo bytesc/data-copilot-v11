@@ -13,6 +13,7 @@ from datetime import date, datetime
 from urllib.parse import quote
 from decimal import Decimal
 from typing import List, Optional, Dict, Any
+import httpx
 import pandas as pd
 import sqlalchemy
 import uvicorn
@@ -38,7 +39,9 @@ from utils.sql_safety import quote_ident as _sql_quote_ident
 from utils.auth import (
     Principal,
     allow_guest,
+    auth_base_url,
     auth_enabled,
+    auth_timeout,
     is_edit_path,
     is_login_gated_path,
     require_viewer,
@@ -137,6 +140,20 @@ _RAW_JSON_BODY_PREFIXES = (
 
 def _is_raw_json_body(path):
     return any(path.startswith(prefix) for prefix in _RAW_JSON_BODY_PREFIXES)
+
+
+# Requests under /auth/ are transparently reverse-proxied to the standalone
+# authserver (see the ``proxy_auth`` route below). The SPA never talks to the
+# auth service directly: it only ever reaches this backend, and the backend
+# forwards /auth/* (login / register / refresh / logout / me / change-password /
+# jwks) to authserver. These requests carry the authserver's own plain-JSON
+# bodies, so they must bypass the {meta, data} envelope rewrite below, exactly
+# like ``_RAW_JSON_BODY_PREFIXES``.
+_AUTH_PROXY_PREFIX = "/auth/"
+
+
+def _is_auth_proxy_path(path):
+    return path.startswith(_AUTH_PROXY_PREFIX)
 
 
 def _require_edit_enabled():
@@ -317,6 +334,7 @@ async def unified_request_envelope(request: Request, call_next):
         request.method in ("POST", "PUT", "PATCH")
         and content_type.startswith("application/json")
         and not _is_raw_json_body(request.url.path)
+        and not _is_auth_proxy_path(request.url.path)
     ):
         body = await request.body()
         try:
@@ -581,6 +599,72 @@ def read_static_file(request: Request, filename: str, download: str = None):
     with open(filepath, "rb") as file:
         file_content = file.read()
     return Response(content=file_content, media_type=content_type, headers=headers)
+
+
+# --------------------------------------------------------------------------
+# /auth/* transparent proxy -> authserver
+# --------------------------------------------------------------------------
+# The authserver is never exposed to the browser: the SPA's /auth/* calls land
+# here and are forwarded verbatim to auth.base_url (its own host/port from
+# config.yaml; the Docker backend image rewrites the loopback host to
+# host.docker.internal at build time). The response is passed through with its
+# original status code and body, so the frontend auth module (which reads the
+# raw status and ``detail``) keeps working unchanged.
+#
+# Hop-by-hop / body-framing headers are dropped (httpx already decodes the
+# body), and X-Forwarded-For is forwarded UNCHANGED: the trusted edge (front.py
+# / the Docker nginx) appends the real client address, and authserver keys its
+# registration throttle on the RIGHT-most XFF entry, so this proxy must NOT
+# append its own peer (that would collapse every client onto the edge proxy's
+# address).
+_AUTH_PROXY_HOP_HEADERS = {
+    "host", "connection", "keep-alive", "proxy-authenticate",
+    "proxy-authorization", "te", "trailers", "transfer-encoding", "upgrade",
+    "content-encoding", "content-length",
+}
+
+
+@app.api_route(
+    "/auth/{auth_path:path}",
+    methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"],
+)
+async def proxy_auth(auth_path: str, request: Request):
+    base_url = auth_base_url()
+    if not base_url:
+        return JSONResponse(
+            status_code=503,
+            content={"error": "Auth service is not configured"},
+        )
+    target = f"{base_url.rstrip('/')}/auth/{auth_path}"
+    query = request.url.query
+    if query:
+        target = f"{target}?{query}"
+    headers = {
+        k: v for k, v in request.headers.items()
+        if k.lower() not in _AUTH_PROXY_HOP_HEADERS
+    }
+    body = await request.body()
+    try:
+        async with httpx.AsyncClient(
+            timeout=auth_timeout(), follow_redirects=False
+        ) as client:
+            resp = await client.request(
+                request.method, target, headers=headers, content=body
+            )
+    except httpx.HTTPError:
+        return JSONResponse(
+            status_code=502,
+            content={"error": "Auth service unreachable"},
+        )
+    out_headers = {
+        k: v for k, v in resp.headers.items()
+        if k.lower() not in _AUTH_PROXY_HOP_HEADERS
+    }
+    return Response(
+        content=resp.content,
+        status_code=resp.status_code,
+        headers=out_headers,
+    )
 
 
 class AgentInput(BaseModel):

@@ -3,12 +3,13 @@
 #   docker/docker-compose.querydb.yml — 查询/业务库 MySQL，容器 3306 发布到宿主机 3307
 #   docker/docker-compose.sysdb.yml   — 系统库 MySQL，容器 3306 发布到宿主机 3308
 #   docker/docker-compose.authdb.yml  — 鉴权库 MySQL，容器 3306 发布到宿主机 3309
-#   docker/docker-compose.auth.yml    — authserver，监听/发布 9000
-#   docker/docker-compose.backend.yml — 后端，监听/发布 8008
-#   docker/docker-compose.frontend.yml— nginx 前端，监听/发布 8038
+#   docker/docker-compose.auth.yml    — authserver，监听/发布 9001
+#   docker/docker-compose.backend.yml — 后端，监听/发布 8019
+#   docker/docker-compose.frontend.yml— nginx 前端，监听/发布 8020
 # 每个文件只跑一个容器，可单独启停/重建/换机器。
-# 容器间互访也走宿主机端口：backend -> host.docker.internal:3307/3308/9000，
-# frontend nginx -> host.docker.internal:8008(backend)/9000(authserver)。
+# 容器间互访也走宿主机端口：backend -> host.docker.internal:3307/3308/9001，
+# frontend nginx -> host.docker.internal:8019(backend，含 /auth/*)。
+# 前端不直连 authserver：nginx 把 /auth/ 反代到 backend，backend 再透明转发给 authserver。
 # ============================================================
 # Docker 用「项目 config」，example 只是给人看的：
 #   Docker 镜像用的是 config/config.yaml 与 authserver/auth_config.yaml（由 Dockerfile 的
@@ -40,13 +41,13 @@
 # ============================================================
 # 后端生成的绝对 URL 前缀由 config/config.yaml 的 static_path 决定（无环境变量）：
 #   局域网/公网访问时把 config/config.yaml 的 static_path 设为
-#   http://<服务器地址>:8038/（结尾斜杠不能省），然后
+#   http://<服务器地址>:8020/（结尾斜杠不能省），然后
 #   docker compose -f docker/docker-compose.backend.yml -p dc-backend up -d --build 重建 backend 镜像。
 #   影响文档下载链接、聊天正文中的图表图片、交互图/CSV 链接、静态地图等（均为绝对地址）；
-#   默认 127.0.0.1:8008 仅本机浏览器可用，跨机访问必须修改。nginx/front.py 均透传 /tmp_imgs/。
+#   默认 127.0.0.1:8019 仅本机浏览器可用，跨机访问必须修改。nginx/front.py 均透传 /tmp_imgs/。
 # ============================================================
 # ============================================================
-# 前端不固化后端地址：nginx 反代到 host.docker.internal:8008 / :9000，换服务器无需重建前端。
+# 前端不固化后端地址：nginx 反代到 host.docker.internal:8019（含 /auth/*），换服务器无需重建前端。
 # nginx 上传相关配置（docker/nginx.conf）：
 #   client_max_body_size 60m       — 需 ≥ 后端上限（CSV 50MB / 文档 20MB）
 #   /upload-txt/ proxy_read_timeout 600s — LLM 注释生成可能超过默认 60s
@@ -69,7 +70,7 @@
 # ============================================================
 # 0) 首次部署前准备：
 #   a) 参考 Docker 示例改好项目配置（Docker 用这两份，构建时打进镜像）：
-#      config/config.yaml            ← 参考 config/config.docker.example.yaml（库端口 3307/3308、auth 9000）
+#      config/config.yaml            ← 参考 config/config.docker.example.yaml（库端口 3307/3308、auth 9001）
 #      authserver/auth_config.yaml   ← 参考 authserver/auth_config.docker.example.yaml（库端口 3309）
 #   b) 准备共享凭证（两文件内容一致，均已在 .gitignore 中；必须在首次 up 前放置，
 #      否则容器启动会报 bind source path does not exist —— 凭证以 create_host_path:false 挂载）：

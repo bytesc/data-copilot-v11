@@ -1,6 +1,6 @@
 # Data Copilot API 文档
 
-Base URL: `http://<host>:8008`
+Base URL: `http://<host>:8019`
 
 > **统一请求信封（必填）**：JSON `POST/PUT/PATCH` 必须发送
 > `{"meta": {"model": "...", "reasoning_effort": "...", "style": "...", "use_images": true}, "data": {...}}`。
@@ -288,9 +288,9 @@ Base URL: `http://<host>:8008`
     {
       "id": 1,
       "title": "销售分析报告",
-      "downloadUrlMd": "http://127.0.0.1:8008/tmp_imgs/doc_xxxx.md",
-      "downloadUrlDocx": "http://127.0.0.1:8008/tmp_imgs/doc_xxxx.docx",
-      "downloadUrlPdf": "http://127.0.0.1:8008/tmp_imgs/doc_xxxx.pdf",
+      "downloadUrlMd": "http://127.0.0.1:8019/tmp_imgs/doc_xxxx.md",
+      "downloadUrlDocx": "http://127.0.0.1:8019/tmp_imgs/doc_xxxx.docx",
+      "downloadUrlPdf": "http://127.0.0.1:8019/tmp_imgs/doc_xxxx.pdf",
       "createdAt": "2026-01-01T10:05:00"
     }
   ]
@@ -1006,7 +1006,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 > 整体设计见 [`auth.md`](auth.md)。本节只列端点与访问控制。
 
-认证由**独立的 authserver**（默认 `:9000`）提供，网关（nginx / front.py）把 `/auth/*` 反代到它。
+认证由**独立的 authserver**（默认 `:9001`）提供：浏览器只访问主后端，网关（nginx / front.py）把 `/auth/*` 反代到主后端，主后端再透明转发给 authserver（前端不直连 authserver）。
 它用私钥签发 **RS256** JWT，主后端只持公钥（`GET /auth/.well-known/jwks.json`）本地验签。
 **敏感信息**（用户名/邮箱/口令哈希/角色/状态）只在 authserver 的鉴权库；
 **一般信息**（显示名/性别/生日/描述）在主后端系统库 `user_profile`，用 **uid** 关联。

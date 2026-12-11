@@ -31,20 +31,18 @@ docker build -f Dockerfile.dev -t vue-front-dev .
 # Docker Desktop（Windows/macOS）：host.docker.internal 自带
 docker run -p <前端端口>:<前端端口> \
   -e DEV_PROXY_TARGET=http://host.docker.internal:<后端端口> \
-  -e DEV_AUTH_TARGET=http://host.docker.internal:<authserver端口> \
   -v ${PWD}/src:/app/src vue-front-dev
 
 # Linux：需要显式提供 host.docker.internal
 docker run -p <前端端口>:<前端端口> --add-host=host.docker.internal:host-gateway \
   -e DEV_PROXY_TARGET=http://host.docker.internal:<后端端口> \
-  -e DEV_AUTH_TARGET=http://host.docker.internal:<authserver端口> \
   -v ${PWD}/src:/app/src vue-front-dev
 ```
 
 > 必须传 `-e DEV_PROXY_TARGET=http://host.docker.internal:<后端端口>`。镜像里烘焙的 `.env` 值是
-> `http://127.0.0.1:<后端端口>`，在容器内指向容器自身，`/api`、`/upload-*`、`/tmp_imgs` 都会代理失败。
+> `http://127.0.0.1:<后端端口>`，在容器内指向容器自身，`/api`、`/upload-*`、`/tmp_imgs`、`/auth` 都会代理失败。
 > `vite.config.js` 会优先读取进程环境变量（见该文件内注释），因此 `-e` 能覆盖 `.env`。
-> 若启用鉴权，`/auth` 由 `DEV_AUTH_TARGET` 代理到 authserver（默认 `http://127.0.0.1:9000`），容器内同样需用 `-e DEV_AUTH_TARGET=http://host.docker.internal:<authserver端口>` 覆盖。
+> `/auth` 也代理到后端（`DEV_PROXY_TARGET`），由后端再转发给 authserver，因此**无需**再传 authserver 地址。
 > 后端（及 authserver）需在宿主机（或可达地址）另行启动；Windows 下 `${PWD}` 为 PowerShell 写法，cmd 用 `%cd%`。
 
 挂载 `src` 目录可实现热更新；`vite.config.js`、`index.html`、`public/` 等其它文件不在挂载范围内，这些改动需要重建镜像。开发代理目标由 `DEV_PROXY_TARGET` 决定（来自 `.env` 或进程环境变量，非 `VITE_` 前缀，不会注入客户端产物）。
@@ -53,8 +51,8 @@ docker run -p <前端端口>:<前端端口> --add-host=host.docker.internal:host
 
 仓库级部署用的前端镜像由 `../docker/Dockerfile.frontend` **多阶段构建**：先在
 `node:20-alpine` 阶段构建 `dist/`，再复制进 `nginx:alpine`，因此**不需要**预先在宿主机构建
-`dist/`（`dist/` 已被 gitignore）。容器内 nginx 监听 `<前端端口>`（默认 `8038`），由
-`../docker/nginx.conf` 反向代理后端（`host.docker.internal:8008`）与 authserver（`host.docker.internal:9000`）并透传 SSE。它由 `../docker/docker-compose.frontend.yml` 使用，
+`dist/`（`dist/` 已被 gitignore）。容器内 nginx 监听 `<前端端口>`（默认 `8020`），由
+`../docker/nginx.conf` 反向代理后端（`host.docker.internal:8019`，含 `/auth/*`）并透传 SSE；`/auth/*` 由后端再转发给 authserver。它由 `../docker/docker-compose.frontend.yml` 使用，
 启动命令见 [`../docs/deployment.md`](../docs/deployment.md)。
 
 > 前端产物使用**同源相对地址**访问 API，构建时**不固化后端地址**，换服务器部署无需重新构建前端。

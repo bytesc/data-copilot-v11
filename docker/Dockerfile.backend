@@ -27,14 +27,15 @@ COPY . .
 # non-default authserver port silently left the in-image auth URLs pointing at
 # the container's own loopback). The rewrite is scoped to those two keys so
 # browser-facing URLs such as `static_path` are never altered, and non-loopback
-# (remote) auth URLs are left untouched.
+# (remote) auth URLs are left untouched. The backend also uses these URLs for its
+# own /auth/* reverse-proxy route, so the same rewrite covers that path too.
 RUN sed -i -E \
     -e 's#@(localhost|127[.]0[.]0[.]1):#@host.docker.internal:#g' \
     -e 's#@(localhost|127[.]0[.]0[.]1)/#@host.docker.internal/#g' \
     -e '/^[[:space:]]*(base_url|jwks_url)[[:space:]]*:/ s#(https?://)(localhost|127[.]0[.]0[.]1)(:[0-9]+)?#\1host.docker.internal\3#g' \
     config/config.yaml
 
-EXPOSE 8008
+EXPOSE 8019
 
 COPY docker/docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh

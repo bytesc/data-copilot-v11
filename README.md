@@ -26,7 +26,7 @@
 - **MCP 外部工具集成**：通过 Model Context Protocol 连接外部 MCP 服务器，扩展 LLM 能力边界（如调用外部 API、访问第三方服务）
 - **全链路可观测**：每一步 LLM 调用、代码执行、结果均记录到数据库，支持会话回溯
 - **SSE 实时流式**：生成代码、执行结果、规划更新实时推送到前端
-- **登录与权限（非对称 token）**：匿名/登录用户均可 Chat；数据/知识编辑与用户管理仅 **admin**。由独立 **authserver** 用 RS256 私钥签发 token，主后端只持公钥验签；敏感信息（用户名/邮箱/口令）存鉴权库，一般信息（性别/生日/描述）存系统库 `user_profile`，按 **uid** 关联。详见 [`docs/auth.md`](docs/auth.md)
+- **登录与权限（非对称 token）**：匿名/登录用户均可 Chat；数据/知识编辑与用户管理仅 **admin**。由独立 **authserver** 用 RS256 私钥签发 token，主后端只持公钥验签；敏感信息（用户名/邮箱/口令）存鉴权库，一般信息（性别/生日/描述）存系统库 `user_profile`，按 **uid** 关联。前端只连主后端，`/auth/*` 由主后端透明转发到 authserver（前端不直连鉴权服务）。详见 [`docs/auth.md`](docs/auth.md)
 
 ## 技术架构
 
@@ -154,7 +154,7 @@ cp config/config.example.yaml config/config.yaml    # Windows: copy config\confi
 `./config/config.yaml`
 
 ```yaml
-server_port: 8008
+server_port: 8019
 server_host: "0.0.0.0"
 
 # 用户数据数据库（查询分析，同时供需修改数据库的功能使用）
@@ -169,7 +169,7 @@ sql_query_timeout: 60
 sql_socket_timeout: 300
 
 # 静态文件服务地址（文件固定存储于项目根目录 tmp_imgs/，不可配置）
-static_path: "http://127.0.0.1:8008/"
+static_path: "http://127.0.0.1:8019/"
 
 # 大模型配置（多模型，前端可切换，列表第一个为默认；supports_images 控制图片多模态）
 llm_models:
@@ -196,8 +196,8 @@ enable_edit: true             # 数据/知识管理页（设为 false 时前端�
 enable_auth: true             # 鉴权总开关：编辑类接口需 admin 登录；false 回退旧行为（仅 enable_edit 控制）
 allow_guest: true             # false 时强制登录：所有 chat/查询接口都需登录，游客被拒（401/跳 /login）
 auth:                         # 鉴权服务集成（enable_auth=true 时必填）
-  base_url: "http://127.0.0.1:9000"
-  jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"
+  base_url: "http://127.0.0.1:9001"
+  jwks_url: "http://127.0.0.1:9001/auth/.well-known/jwks.json"
   issuer: "data-copilot-auth"
   audience: "data-copilot-api"
   service_token_file: "auth_service_token.txt"   # 与 authserver 共享（.gitignore）
@@ -222,13 +222,14 @@ enable_sandbox_log: true      # 写沙箱审计日志到 sandbox_audit.log（每
 ```env
 VITE_API_BASE=/api
 # 仅 npm run dev 的 Vite 反向代理目标；非 VITE_ 前缀，不注入客户端产物
-DEV_PROXY_TARGET=http://127.0.0.1:8008
-# 仅 npm run dev 时 /auth/* 的反代目标（authserver）；启用鉴权时必填
-DEV_AUTH_TARGET=http://127.0.0.1:9000
+DEV_PROXY_TARGET=http://127.0.0.1:8019
+# 说明：/auth/* 也代理到后端（DEV_PROXY_TARGET）；后端再透明转发给 authserver，
+# 因此无需单独配置 authserver 地址（前端不直连 auth）。
 ```
 
 > 前端通过**同源相对地址**访问后端 API，生产由 nginx / front.py 反向代理，无需（也不会）在构建时
-> 固化后端地址；换服务器部署不必重新构建前端。后端生成的绝对 URL（文档下载链接、聊天正文中的
+> 固化后端地址；换服务器部署不必重新构建前端。`/auth/*` 与 `/api/*` 一样都由网关反代到主后端
+> （主后端再把 `/auth/*` 转发给 authserver），所以前端只连后端一条路。后端生成的绝对 URL（文档下载链接、聊天正文中的
 > 图表图片、交互图/CSV 链接、静态地图等）由 `static_path` 决定，部署时须设为浏览器可达地址。
 
 ### API Key 配置
@@ -249,7 +250,7 @@ DEV_AUTH_TARGET=http://127.0.0.1:9000
 [`authserver/README.md`](authserver/README.md)。
 
 ```bash
-cd authserver && pip install -r requirements.txt && python server.py   # 监听 :9000
+cd authserver && pip install -r requirements.txt && python server.py   # 监听 :9001
 ```
 
 > 共享凭证 `auth_service_token.txt`（仓库根目录）须与 `authserver/auth_service_token.txt` 内容一致。
@@ -286,12 +287,13 @@ Docker 部署请见 [`docs/deployment.md`](docs/deployment.md)。
 | querydb | `docker/docker-compose.querydb.yml` | 3306 | **3307** |
 | sysdb | `docker/docker-compose.sysdb.yml` | 3306 | **3308** |
 | authdb | `docker/docker-compose.authdb.yml` | 3306 | **3309** |
-| authserver | `docker/docker-compose.auth.yml` | 9000 | **9000** |
-| backend | `docker/docker-compose.backend.yml` | 8008 | **8008** |
-| frontend | `docker/docker-compose.frontend.yml` | 8038 | **8038** |
+| authserver | `docker/docker-compose.auth.yml` | 9001 | **9001** |
+| backend | `docker/docker-compose.backend.yml` | 8019 | **8019** |
+| frontend | `docker/docker-compose.frontend.yml` | 8020 | **8020** |
 
-依赖方向：`backend → querydb(3307) / sysdb(3308) / authserver(9000)`，
-`authserver → authdb(3309)`，`frontend → backend(8008) / authserver(9000)`。
+依赖方向：`backend → querydb(3307) / sysdb(3308) / authserver(9001)`，
+`authserver → authdb(3309)`，`frontend → backend(8019)`（前端把 `/auth/*` 也发给 backend，
+backend 再透明转发给 authserver，authserver 不直连前端）。
 每个文件只跑一个容器，可单独启停 / 重建 / 换机器。
 
 ## 文档索引

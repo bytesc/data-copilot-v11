@@ -29,7 +29,7 @@
 
 server:
   host: "0.0.0.0"
-  port: 9000
+  port: 9001
 
 # Sensitive identity database. Keep this DSN here and ONLY here; the main
 # backend must not receive it (it reaches identity data over HTTP instead).
@@ -61,8 +61,9 @@ bootstrap_admin:
 login_max_failures: 8
 login_lockout_seconds: 300
 
-# trust_proxy - true because the Docker nginx front sets X-Forwarded-For (appending
-# the real client to any client-supplied chain), so the per-client registration
-# throttle keys on the true client address instead of nginx's shared address.
+# trust_proxy - true because this authserver is reached through the main backend's
+# /auth/* transparent proxy (the Docker nginx forwards /auth/ to the backend, and
+# the backend relays it here), so the registration throttle keys on the true
+# client address appended to X-Forwarded-For instead of the proxy's shared address.
 # Set false if you expose this auth server directly (no proxy) instead.
 trust_proxy: true

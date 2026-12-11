@@ -1,5 +1,5 @@
 # 独立部署之一：后端（main.py，FastAPI）。
-# 单个独立容器，监听容器内 8008，并把 8008 发布到宿主机，供前端 nginx 连接。
+# 单个独立容器，监听容器内 8019，并把 8019 发布到宿主机，供前端 nginx 连接。
 # 与数据库/ authserver 完全解耦：不含数据库，也无共享网络；连哪个库、哪个 authserver
 # 完全由 config/config.yaml 的连接串决定（本机 docker 库写 localhost:<宿主发布端口>，
 # 构建时只把主机名 localhost 换成 host.docker.internal，端口沿用 config.yaml 的值）。
@@ -11,8 +11,8 @@ services:
     container_name: data-copilot-backend
     restart: unless-stopped
     ports:
-      # 宿主机发布端口（容器内始终 8008）。
-      - "8008:8008"
+      # 宿主机发布端口（容器内始终 8019）。
+      - "8019:8019"
     volumes:
       # 静态文件目录固定为 tmp_imgs，前后端共享
       - ../tmp_imgs:/app/tmp_imgs
@@ -30,13 +30,13 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
     # 让容器内能用 host.docker.internal 访问宿主机：本机 docker 起的 MySQL（querydb 3307 /
-    # sysdb 3308）与 authserver（9000）都发布在宿主机。
+    # sysdb 3308）与 authserver（9001）都发布在宿主机。
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
       # Backend readiness: /api/config is a cheap handler that does not touch
       # the LLM.
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/api/config', timeout=5)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8019/api/config', timeout=5)"]
       interval: 10s
       timeout: 5s
       retries: 12

@@ -10,8 +10,8 @@ export default defineConfig(({ mode }) => {
   // explicitly (this does not expose it to the client — only VITE_* is injected).
   // loadEnv applies process.env after .env files, so the containerized dev
   // workflow (Dockerfile.dev) overrides the baked value with
-  // `-e DEV_PROXY_TARGET=http://host.docker.internal:8008`.
-  const env = loadEnv(mode, process.cwd(), ['VITE_', 'DEV_PROXY_TARGET', 'DEV_AUTH_TARGET'])
+  // `-e DEV_PROXY_TARGET=http://host.docker.internal:8019`.
+  const env = loadEnv(mode, process.cwd(), ['VITE_', 'DEV_PROXY_TARGET'])
   const serverTarget = env.DEV_PROXY_TARGET
 
   return {
@@ -28,10 +28,11 @@ export default defineConfig(({ mode }) => {
           target: serverTarget,
           changeOrigin: true,
         },
-        // Auth service runs on its own port; DEV_AUTH_TARGET is a non-VITE_
-        // variable (like DEV_PROXY_TARGET) so it is not baked into the bundle.
+        // /auth/* is forwarded to the BACKEND (not authserver directly): the
+        // backend transparently relays it to authserver. The browser therefore
+        // only ever talks to the backend, and authserver is never exposed.
         '/auth': {
-          target: env.DEV_AUTH_TARGET || 'http://127.0.0.1:9000',
+          target: serverTarget,
           changeOrigin: true,
         },
         '/upload-csv': {

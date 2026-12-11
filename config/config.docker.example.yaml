@@ -25,7 +25,7 @@
 # ============================================================================
 
 # config
-server_port: 8008
+server_port: 8019
 server_host: "0.0.0.0"
 mysql: "mysql+pymysql://root:123456@localhost:3307/singapore_land_2"
 
@@ -54,7 +54,7 @@ sql_query_timeout: 60
 # the code default (300) applies; set to 0 to disable.
 sql_socket_timeout: 300
 
-static_path: "http://127.0.0.1:8008/"
+static_path: "http://127.0.0.1:8019/"
 
 # Authentication (asymmetric tokens issued by the standalone authserver).
 # The backend holds only the PUBLIC key (fetched from jwks_url) and never the
@@ -72,8 +72,8 @@ enable_auth: true
 # Ignored when enable_auth is false (everyone is a guest in that mode).
 allow_guest: true
 auth:
-  base_url: "http://127.0.0.1:9000"                 # authserver base (internal calls)
-  jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"
+  base_url: "http://127.0.0.1:9001"                 # authserver base (internal calls + /auth/* proxy target)
+  jwks_url: "http://127.0.0.1:9001/auth/.well-known/jwks.json"
   issuer: "data-copilot-auth"
   audience: "data-copilot-api"
   service_token_file: "auth_service_token.txt"      # shared with authserver (gitignored)

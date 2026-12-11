@@ -279,7 +279,7 @@ blackboard 是完整 history 的第一个元素，保存 explore 类动作选中
     "recent_generated_images": {
       "images": [
         "xxx.png",
-        "http://127.0.0.1:8008/tmp_imgs/yyy.png",
+        "http://127.0.0.1:8019/tmp_imgs/yyy.png",
         "https://example.com/zzz.png"
       ]
     },
@@ -309,7 +309,7 @@ blackboard 是完整 history 的第一个元素，保存 explore 类动作选中
 LLM 图片提交逻辑对两个区域都适用，并按以下格式解析（其中 `recent_generated_images` 实际只会包含本地文件名，其余格式主要出现在 `selected_images`）：
 
 - `xxx.png` / `./tmp_imgs/xxx.png`：从本地 `tmp_imgs/` 读取并转为 base64 data URL。
-- `http://127.0.0.1:8008/tmp_imgs/xxx.png`：识别为本机静态图，同样读取本地文件转 base64。
+- `http://127.0.0.1:8019/tmp_imgs/xxx.png`：识别为本机静态图，同样读取本地文件转 base64。
 - 外部 `http(s)://...`：原样作为 `image_url` 提交，依赖模型服务端能访问该 URL。
 - `data:image/...`：直接透传。
 - 文件不存在、非图片或超过 20MB 的图片会被跳过，重复图片会去重。

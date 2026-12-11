@@ -7,11 +7,15 @@
 | querydb | `docker/docker-compose.querydb.yml` | 3306 | **3307** | 查询/业务库 `singapore_land_2` |
 | sysdb | `docker/docker-compose.sysdb.yml` | 3306 | **3308** | 系统库 `data_copilot_v11_land_sys` |
 | authdb | `docker/docker-compose.authdb.yml` | 3306 | **3309** | 鉴权库 `data_copilot_v11_land_auth` |
-| authserver | `docker/docker-compose.auth.yml` | 9000 | **9000** | 权限/令牌服务 |
-| backend | `docker/docker-compose.backend.yml` | 8008 | **8008** | 后端 FastAPI |
-| frontend | `docker/docker-compose.frontend.yml` | 8038 | **8038** | nginx 前端 |
+| authserver | `docker/docker-compose.auth.yml` | 9001 | **9001** | 权限/令牌服务 |
+| backend | `docker/docker-compose.backend.yml` | 8019 | **8019** | 后端 FastAPI |
+| frontend | `docker/docker-compose.frontend.yml` | 8020 | **8020** | nginx 前端 |
 
 每个文件只跑**一个**容器，可单独启停 / 重建 / 换机器。
+
+> 拓扑：**前端只连后端**。nginx 把 `/auth/*` 与 `/api/*`、`/upload-*`、`/tmp_imgs/*` 都反代到
+> `backend`；`backend` 再把 `/auth/*` 透明转发给 `authserver`（见 `main.py` 的 `proxy_auth` 路由）。
+> 因此 `authserver` 不直连前端容器，只被 `backend` 访问。
 
 **前置**：模型密钥放到 `agent/utils/llm_access/<key_file>`（默认 `api_key_openai.txt`）；Docker 部署需在 `build` 前就位。
 
@@ -74,8 +78,8 @@ mysql: "mysql+pymysql://root:123456@localhost:3307/singapore_land_2"
 mysql_readonly: "mysql+pymysql://readonly:123456@localhost:3307/singapore_land_2"
 mysql_sys: "mysql+pymysql://root:123456@localhost:3308/data_copilot_v11_land_sys"
 auth:
-  base_url: "http://127.0.0.1:9000"
-  jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"
+  base_url: "http://127.0.0.1:9001"
+  jwks_url: "http://127.0.0.1:9001/auth/.well-known/jwks.json"
 ```
 
 **参考 `authserver/auth_config.docker.example.yaml` 改 `authserver/auth_config.yaml`**：
@@ -98,9 +102,9 @@ auth_mysql: "mysql+pymysql://root:123456@localhost:3309/data_copilot_v11_land_au
 容器之间不共享 Docker 网络，一律走宿主机发布端口（容器内用 `host.docker.internal`）：
 
 ```
-backend   -> host.docker.internal:3307 (querydb) / :3308 (sysdb) / :9000 (authserver)
+backend   -> host.docker.internal:3307 (querydb) / :3308 (sysdb) / :9001 (authserver)
 authserver-> host.docker.internal:3309 (authdb)
-frontend  -> host.docker.internal:8008 (backend) / :9000 (authserver)
+frontend  -> host.docker.internal:8019 (backend; /auth/* 也发给 backend，再由 backend 转发 authserver)
 ```
 
 > 每个 compose 文件都带 `extra_hosts: host.docker.internal:host-gateway`；Docker Desktop 自带该名字，
@@ -139,20 +143,21 @@ bootstrap_admin:
 ```yaml
 enable_auth: true
 auth:
-  base_url: "http://127.0.0.1:9000"
-  jwks_url: "http://127.0.0.1:9000/auth/.well-known/jwks.json"
+  base_url: "http://127.0.0.1:9001"
+  jwks_url: "http://127.0.0.1:9001/auth/.well-known/jwks.json"
   issuer: "data-copilot-auth"
   audience: "data-copilot-api"
   service_token_file: "auth_service_token.txt"
 ```
 
 > 后端镜像构建时会把 `auth.base_url` / `auth.jwks_url` 里的 loopback 主机名改写为 `host.docker.internal`
-> （端口沿用配置里的值，即 authserver 的宿主发布端口，默认 9000；改 authserver 端口无需动 `Dockerfile.backend`）。
+> （端口沿用配置里的值，即 authserver 的宿主发布端口，默认 9001；改 authserver 端口无需动 `Dockerfile.backend`）。
+> 后端用同一份 `auth.base_url` 把自己的 `/auth/*` 透明反代到 authserver。
 
 非容器启动（用本地 `authserver/auth_config.yaml`，端口仍写你的库地址，如 3306）：
 
 ```bash
-cd authserver && pip install -r requirements.txt && python server.py   # 监听 :9000
+cd authserver && pip install -r requirements.txt && python server.py   # 监听 :9001
 ```
 
 ```bash
@@ -176,7 +181,7 @@ docker compose -f docker/docker-compose.auth.yml -p dc-auth down
 改 `config/config.yaml`（**Docker 部署前按 Docker 端口改；参考 `config/config.docker.example.yaml`**）：
 
 ```yaml
-static_path: "http://<IP>:8038/"
+static_path: "http://<IP>:8020/"
 mysql: "mysql+pymysql://root:<密码>@localhost:3307/singapore_land_2"
 mysql_readonly: "mysql+pymysql://readonly:<密码>@localhost:3307/singapore_land_2"
 mysql_sys: "mysql+pymysql://root:<密码>@localhost:3308/data_copilot_v11_land_sys"
@@ -198,8 +203,8 @@ docker compose -f docker/docker-compose.frontend.yml -p dc-frontend down
 ```
 
 > 首次 `build` 前准备共享凭证：根目录 `auth_service_token.txt` 与 `authserver/auth_service_token.txt`，**内容一致**；
-> `authserver/keys/` 会以卷持久化到宿主机（首启自动生成密钥）。前端 nginx 将 `/auth/` 反代到 `host.docker.internal:9000`，
-> 其余 `/api/`、`/upload-*`、`/tmp_imgs/` 反代到 `host.docker.internal:8008`。
+> `authserver/keys/` 会以卷持久化到宿主机（首启自动生成密钥）。前端 nginx 将 `/auth/`、`/api/`、`/upload-*`、
+> `/tmp_imgs/` **全部**反代到 `host.docker.internal:8019`（backend）；`/auth/*` 再由 backend 透明转发到 authserver。
 >
 > 两个凭证文件以 `create_host_path: false` 的只读 bind mount 挂入容器：**文件缺失时 `up` 会直接报错**
 > （`bind source path does not exist`），不会像默认行为那样在宿主机静默创建一个同名**目录**。若你曾用旧配置启动过、
@@ -209,26 +214,25 @@ docker compose -f docker/docker-compose.frontend.yml -p dc-frontend down
 
 ```yaml
 # docker/docker-compose.frontend.yml
-ports: ["8038:8038"]
+ports: ["8020:8020"]
 # docker/docker-compose.backend.yml
-ports: ["8008:8008"]
+ports: ["8019:8019"]
 # docker/docker-compose.auth.yml
-ports: ["9000:9000"]
+ports: ["9001:9001"]
 ```
 
 ```nginx
 # docker/nginx.conf（容器内固定端口）
-listen 8038;
-proxy_pass http://host.docker.internal:8008;   # backend
-proxy_pass http://host.docker.internal:9000;   # authserver
+listen 8020;
+proxy_pass http://host.docker.internal:8019;   # backend（含 /auth/*）
 ```
 
 **改端口** —— 同步改对应 compose 文件的 `ports`；改后端/ authserver 端口时同时改 `docker/nginx.conf` 的
-`host.docker.internal:<端口>` 与示例 config 的 `auth.*`、各库 DSN。
+`host.docker.internal:<后端端口>` 与示例 config 的 `auth.*`、各库 DSN。
 
-> 前端只改宿主发布端口（映射左侧，容器内仍为 8038）时，`nginx.conf` 的 `listen` 不用动。
+> 前端只改宿主发布端口（映射左侧，容器内仍为 8020）时，`nginx.conf` 的 `listen` 不用动。
 
-前端 `http://localhost:8038/`，后端 `http://localhost:8008/`。
+前端 `http://localhost:8020/`，后端 `http://localhost:8019/`。
 
 ### front.py + main.py
 
@@ -246,7 +250,7 @@ python front.py     # 前端 → http://localhost:<前端端口>/
 ```python
 # front.py
 BACKEND_URL = ""        # 留空 → 按 config.yaml 的 server_host / server_port 推导
-FRONT_PORT = 8010
+FRONT_PORT = 8020
 ```
 
 **改端口** —— 改 `front.py` 的 `FRONT_PORT`：
@@ -318,10 +322,10 @@ mysql -u root -p -e "CREATE USER IF NOT EXISTS 'readonly'@'%' IDENTIFIED BY '123
 
 | 端口 | 默认 | 改哪里 |
 |------|------|--------|
-| 后端 | `8008` | `config/config.yaml` 的 `server_port`（Docker 还要同步 `docker/nginx.conf` 的反代端口、`docker-compose.backend.yml` 的 `ports` 与 `healthcheck`） |
-| authserver | `9000` | `authserver/auth_config.yaml` 的 `server.port`（Docker 还要同步 `docker/nginx.conf` 的 `/auth/` 反代端口、`docker-compose.auth.yml` 的 `ports`、`config/config.yaml` 的 `auth.base_url`/`auth.jwks_url`） |
-| 前端（Docker） | `8038` | `docker/docker-compose.frontend.yml` 的 `ports`、`docker/nginx.conf` 的 `listen` |
-| 前端（front.py） | `8010` | `front.py` 的 `FRONT_PORT` |
+| 后端 | `8019` | `config/config.yaml` 的 `server_port`（Docker 还要同步 `docker/nginx.conf` 的反代端口、`docker-compose.backend.yml` 的 `ports` 与 `healthcheck`） |
+| authserver | `9001` | `authserver/auth_config.yaml` 的 `server.port`（Docker 还要同步 `docker-compose.auth.yml` 的 `ports`、`config/config.yaml` 的 `auth.base_url`/`auth.jwks_url`；前端不直连，故无需改 nginx） |
+| 前端（Docker） | `8020` | `docker/docker-compose.frontend.yml` 的 `ports`、`docker/nginx.conf` 的 `listen` |
+| 前端（front.py） | `8020` | `front.py` 的 `FRONT_PORT` |
 | querydb 宿主发布 | `3307` | `docker/docker-compose.querydb.yml` 的 `ports`（同步示例 config 的 `mysql`/`mysql_readonly` DSN 端口） |
 | sysdb 宿主发布 | `3308` | `docker/docker-compose.sysdb.yml` 的 `ports`（同步示例 config 的 `mysql_sys` DSN 端口） |
 | authdb 宿主发布 | `3309` | `docker/docker-compose.authdb.yml` 的 `ports`（同步 `authserver/auth_config.yaml` 的 `auth_mysql` DSN 端口） |
@@ -335,17 +339,17 @@ mysql -u root -p -e "CREATE USER IF NOT EXISTS 'readonly'@'%' IDENTIFIED BY '123
 |------|------|
 | 前端页面 404 / 空白 | `vue-front/dist` 未构建。Docker 走多阶段构建不受影响；front.py + main.py 需先构建前端产物（见 [`vue-front/README.md`](../vue-front/README.md)） |
 | SSE 逐字输出卡顿/一次性出现 | 反向代理缓冲未关闭。Docker 需 `proxy_buffering off;`（`docker/nginx.conf` 已配置）；front.py 已设 `X-Accel-Buffering: no` |
-| 聊天里的图片 / 下载 / 交互链接点不开（指向 `localhost` / `127.0.0.1`） | 这些 URL 基于 `config/config.yaml` 的 `static_path`；设为浏览器可达的前端地址（如 `http://<服务器IP>:8038/`） |
+| 聊天里的图片 / 下载 / 交互链接点不开（指向 `localhost` / `127.0.0.1`） | 这些 URL 基于 `config/config.yaml` 的 `static_path`；设为浏览器可达的前端地址（如 `http://<服务器IP>:8020/`） |
 | 上传报 `413 Request Entity Too Large` | nginx 请求体上限，`docker/nginx.conf` 已设 `client_max_body_size 60m;`（≥ 后端上限 CSV 50MB / 文档 20MB） |
 | 上传文档无响应 / 504 | `/upload-txt/` 做 LLM 注释生成，`docker/nginx.conf` 的 `/upload-txt/` 已设 `proxy_read_timeout 600s` |
 | SSE / 长任务超过 10 分钟被中断 | `proxy_read_timeout` / `PROXY_TIMEOUT` 默认 600s；分别改 `docker/nginx.conf`、`front.py` 文件开头的 `PROXY_TIMEOUT` |
-| 前端 nginx 502 / 后端不可达 | 确认 backend 容器已起且 8008 已发布；前端容器能解析 `host.docker.internal`（compose 已含 extra_hosts）；同时确认该容器已连宿主机 8008 端口 |
+| 前端 nginx 502 / 后端不可达 | 确认 backend 容器已起且 8019 已发布；前端容器能解析 `host.docker.internal`（compose 已含 extra_hosts）；同时确认该容器已连宿主机 8019 端口 |
 | 后端连不上库 | 确认对应库容器已起且端口已发布（querydb 3307 / sysdb 3308）；示例 config 的 DSN 端口写的是宿主发布端口 |
 | 接口返回 `429`（响应体 `code: llm_tph_limit`） | 触发了 LLM 每小时 token 总量控制（`enable_llm_tph_limit`）：近 60 分钟 `llm_log` 的 token 总量已达 `llm_tph_limit`。调大 `llm_tph_limit`、关闭 `enable_llm_tph_limit`，或等待滑动窗口滑出。仅调用 LLM 的接口会出现，前端按 interrupt 暂停 |
 | 后端一直卡在 `Waiting for MySQL to be ready` | 确认查询库（querydb 3307）可达且示例 config 的 DSN 端口写对（本机 docker 库写宿主发布端口）；库名与 `docker-init.querydb.sql` 一致；必要时 `docker compose -f docker/docker-compose.querydb.yml -p dc-querydb down -v` 重初始化 |
 | 登录/编辑接口返回 401（`code: unauthorized`） | 未携带或 token 失效。确认已登录；主后端能否访问 `auth.jwks_url`；token 是否过期（access 15min，会自动刷新） |
 | 编辑类接口返回 403（`code: forbidden`） | 当前账号不是 admin。用 admin 登录；`enable_edit` 总开关也须为 true |
-| 用户管理接口返回 503 / `Auth service is not configured` | 示例 config 的 `auth.base_url` 或 `auth_service_token_file` 缺失/不符；确认 authserver 容器已起（9000 已发布）、两端 service token 内容一致 |
+| 用户管理接口返回 503 / `Auth service is not configured` | 示例 config 的 `auth.base_url` 或 `auth_service_token_file` 缺失/不符；确认 authserver 容器已起（9001 已发布）、两端 service token 内容一致 |
 | 容器 `up` 报 `bind source path does not exist`，或宿主机出现 `auth_service_token.txt` 目录 | 共享凭证文件未放置。放好根目录 `auth_service_token.txt` 与 `authserver/auth_service_token.txt`（内容一致）；若宿主机已存在同名**目录**，先删除该目录再重试（挂载已设 `create_host_path: false`，缺失时直接报错而非建目录） |
 | authserver 连不上鉴权库 | 确认 authdb 容器已起且 3309 已发布；`authserver/auth_config.yaml` 的 `auth_mysql` 端口写 3309；authserver 容器能解析 `host.docker.internal` |
 | authserver 启动报 `Unknown database` | 正常情况下 authserver 会**自动建库**；仅当该账号无 `CREATE DATABASE` 权限时才需手动 `CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`（Docker 由 `docker-init.authdb.sql` 建） |
