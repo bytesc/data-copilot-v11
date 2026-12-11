@@ -45,18 +45,14 @@ function storageRemove(key) {
 }
 
 // ---------------------------------------------------------------------------
-// Access-token lifetime (proactive refresh)
+// Access-token lifetime (on-demand refresh)
 // ---------------------------------------------------------------------------
-// The access token lives only 15 minutes (authserver ``access_ttl``). Without a
-// proactive refresh, a tab that sits idle past that deadline keeps a dead token:
-// any request that requires auth then 401s, and — worse — ``/api/config`` is
-// public, so it answers 200 with ``is_admin=false`` / ``enable_edit=false`` and
-// the admin-only navigation silently disappears until the page is reloaded. We
-// therefore refresh slightly BEFORE expiry and again whenever the tab is brought
-// back to the foreground.
+// The access token lives only 15 minutes (authserver ``access_ttl``); the role
+// shown in the UI is read straight from its claims (see isAdmin below). There is
+// NO proactive timer: refresh happens on demand — a request 401s, or the config
+// bootstrap finds the token at/near expiry. ``REFRESH_SKEW_SECONDS`` is the
+// margin used when deciding "at/near expiry" on those on-demand paths.
 const REFRESH_SKEW_SECONDS = 60
-
-let _proactiveTimer = null
 
 // Decode a JWT payload WITHOUT verifying the signature. The frontend only reads
 // ``exp`` from its own token; the backend still verifies every request.
@@ -102,51 +98,6 @@ export async function ensureFreshToken() {
   return true
 }
 
-// (Re)arm a one-shot timer that refreshes the access token just before it
-// expires, so a long-idle tab never presents an expired token to the backend.
-export function scheduleProactiveRefresh() {
-  if (_proactiveTimer) {
-    clearTimeout(_proactiveTimer)
-    _proactiveTimer = null
-  }
-  if (!authState.refreshToken || !authState.accessToken) return
-  const expMs = accessTokenExpiryMs()
-  if (!expMs) return
-  const delayMs = expMs - Date.now() - REFRESH_SKEW_SECONDS * 1000
-  // setTimeout is 32-bit; cap very long delays and re-arm when it fires. A
-  // non-positive delay means the token is already due — refresh on the next tick.
-  const wait = delayMs > 0 ? Math.min(delayMs, 2147483647) : 0
-  _proactiveTimer = setTimeout(() => {
-    refreshSession()
-  }, wait)
-}
-
-function cancelProactiveRefresh() {
-  if (_proactiveTimer) {
-    clearTimeout(_proactiveTimer)
-    _proactiveTimer = null
-  }
-}
-
-// When the tab comes back to the foreground / regains focus after being idle
-// (e.g. left for 15+ minutes), the token may already be expired: refresh it so
-// the next request — including the ``/api/config`` fetch — uses a valid token.
-function installVisibilityRefresh() {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return
-  if (window.__authVisibilityRefreshInstalled) return
-  window.__authVisibilityRefreshInstalled = true
-
-  const refreshIfStale = () => {
-    if (!authState.refreshToken) return
-    if (isAccessTokenExpiring()) refreshSession()
-  }
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') refreshIfStale()
-  })
-  window.addEventListener('focus', refreshIfStale)
-  window.addEventListener('online', refreshIfStale)
-}
-
 export function loadSession() {
   authState.accessToken = storageGet(ACCESS_KEY) || ''
   authState.refreshToken = storageGet(REFRESH_KEY) || ''
@@ -156,8 +107,6 @@ export function loadSession() {
     authState.user = null
   }
   authState.ready = true
-  installVisibilityRefresh()
-  scheduleProactiveRefresh()
   return authState
 }
 
@@ -172,7 +121,6 @@ export function setSession(data) {
   authState.refreshToken = data?.refresh_token || ''
   authState.user = data?.user || null
   persist()
-  scheduleProactiveRefresh()
 }
 
 export function clearSession() {
@@ -182,7 +130,6 @@ export function clearSession() {
   storageRemove(ACCESS_KEY)
   storageRemove(REFRESH_KEY)
   storageRemove(USER_KEY)
-  cancelProactiveRefresh()
 }
 
 export function getAccessToken() {
@@ -198,7 +145,11 @@ export function isAuthenticated() {
 }
 
 export function isAdmin() {
-  return !!authState.user && authState.user.role === 'admin'
+  // Role is read straight from the signed access-token claims, so the admin UI
+  // no longer depends on ``/api/config`` (which answers as "anonymous" whenever
+  // the token is missing/stale and would hide the admin navigation).
+  const claims = decodeJwtPayload(authState.accessToken)
+  return !!claims && claims.role === 'admin'
 }
 
 export function mustChangePassword() {
@@ -239,29 +190,90 @@ export async function register(username, email, password) {
 
 let _refreshPromise = null
 
-// The session is cleared ONLY when the auth server definitively rejects the
-// refresh token (HTTP 401: invalid/expired/revoked, or account unavailable).
-// Any other failure — network error, front.py proxy 502, unexpected status —
-// is transient: the tokens are kept (the access token is likely still valid),
-// so a momentary authserver outage must not log every user out. Callers see
-// `false` either way and can retry on the next 401.
+// Adopt the tokens a sibling tab already wrote to the shared localStorage.
+// Multiple tabs share ONE refresh token; because rotation is single-use, the
+// tab that refreshed first rotated it and every other tab now holds a dead
+// token. Re-reading the shared store lets the losers catch up instead of being
+// logged out.
+function adoptStoredSession() {
+  authState.accessToken = storageGet(ACCESS_KEY) || ''
+  authState.refreshToken = storageGet(REFRESH_KEY) || ''
+  try {
+    authState.user = JSON.parse(storageGet(USER_KEY) || 'null')
+  } catch (_) {
+    authState.user = null
+  }
+}
+
+async function sessionStillValid(accessToken) {
+  if (!accessToken) return false
+  try {
+    const res = await rawFetch('/auth/me', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+    return res.ok
+  } catch (_) {
+    // Network error: cannot disprove the session, so keep it (fail-open).
+    return true
+  }
+}
+
+function redirectToLogin() {
+  if (
+    typeof window !== 'undefined' &&
+    !window.location.pathname.startsWith('/login')
+  ) {
+    window.location.assign('/login')
+  }
+}
+
+// Wait briefly for a sibling tab to finish rotating the single-use refresh
+// token and persist the new pair, then return it. Returns null when no other
+// tab produces a newer token within the budget.
+async function latestPeerRefreshToken(sent, attempts = 4, delayMs = 250) {
+  for (let i = 0; i < attempts; i += 1) {
+    const latest = storageGet(REFRESH_KEY)
+    if (latest && latest !== sent) return latest
+    if (i < attempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs))
+    }
+  }
+  return null
+}
+
+// Refresh on demand. The shared session is cleared (and the user sent to
+// /login) ONLY when the refresh token is definitively dead for everyone:
+//   1. another tab already rotated it  -> adopt the shared tokens, keep going;
+//   2. otherwise confirm via /auth/me  -> only clear when that also 401s, so a
+//      single tab's reused/transient token cannot wipe the others' session.
+// Any other failure (network error, proxy 5xx) keeps the tokens.
 export async function refreshSession() {
-  if (!authState.refreshToken) return false
+  const sent = authState.refreshToken
+  if (!sent) return false
   if (_refreshPromise) return _refreshPromise
   _refreshPromise = (async () => {
     try {
-      const data = await authPost('/refresh', { refresh_token: authState.refreshToken })
+      const data = await authPost('/refresh', { refresh_token: sent })
       setSession(data)
       return true
     } catch (err) {
       if (err?.status === 401) {
+        const peer = await latestPeerRefreshToken(sent)
+        if (peer) {
+          adoptStoredSession()
+          return true
+        }
+        if (await sessionStillValid(authState.accessToken)) {
+          return true
+        }
         clearSession()
-      } else {
-        console.warn(
-          `[auth] refresh failed (status: ${err?.status ?? 'network'}); session kept:`,
-          err?.message || err,
-        )
+        redirectToLogin()
+        return false
       }
+      console.warn(
+        `[auth] refresh failed (status: ${err?.status ?? 'network'}); session kept:`,
+        err?.message || err,
+      )
       return false
     } finally {
       _refreshPromise = null

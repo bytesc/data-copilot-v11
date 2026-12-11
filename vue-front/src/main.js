@@ -8,7 +8,6 @@ import {
   loadSession,
   getAccessToken,
   refreshSession,
-  clearSession,
   authState,
 } from './utils/auth.js'
 import './assets/styles/main.css'
@@ -109,14 +108,11 @@ function installFetchErrorInterceptor(nativeFetch) {
               isRequest ? undefined : retryOptions,
             )
           }
-          // refreshSession clears the session itself when the rejection is
-          // definitive (HTTP 401 from the auth server). A missing refresh
-          // token means the user must log in again: clear and redirect. On a
-          // transient failure (network error / proxy 5xx) the tokens are kept,
-          // so do NOT clear or redirect here — just report the original 401
-          // and let the user retry once the auth service is back.
+          // refreshSession clears the session (and redirects) ONLY when the
+          // refresh token is confirmed dead for every tab. A missing refresh
+          // token means there is no session at all (guest): send to /login. On a
+          // transient failure the tokens are kept, so do NOT clear here.
           if (!authState.refreshToken) {
-            clearSession()
             if (
               typeof window !== 'undefined' &&
               !window.location.pathname.startsWith('/login')
