@@ -83,6 +83,15 @@ router.beforeEach(async (to) => {
   ) {
     return { path: '/' }
   }
+  // Already authenticated: the login page is strictly for signing in. Bounce
+  // away so this browser stays on a single account (log out first to switch).
+  if (
+    configState.enable_auth !== false &&
+    to.path === '/login' &&
+    isAuthenticated()
+  ) {
+    return { path: '/' }
+  }
   // Guests disallowed (allow_guest=false): force login before anything else.
   if (
     configState.enable_auth !== false &&

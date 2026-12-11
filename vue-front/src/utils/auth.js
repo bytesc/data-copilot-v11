@@ -98,6 +98,33 @@ export async function ensureFreshToken() {
   return true
 }
 
+// Keep every tab/window of this origin on ONE account. The token keys live in
+// the shared localStorage, and the ``storage`` event fires in every OTHER tab
+// when one of them writes. Re-reading the session here makes a login / logout /
+// refresh in any tab apply to all the others, so this browser never holds two
+// accounts at once.
+function installCrossTabSync() {
+  if (typeof window === 'undefined') return
+  if (window.__authCrossTabSyncInstalled) return
+  window.__authCrossTabSyncInstalled = true
+  window.addEventListener('storage', (event) => {
+    if (
+      event.key !== null &&
+      event.key !== ACCESS_KEY &&
+      event.key !== REFRESH_KEY &&
+      event.key !== USER_KEY
+    ) {
+      return
+    }
+    loadSession()
+    // Another tab just signed in while this one sat on the login page: move it
+    // off /login so only the newest account stays active.
+    if (authState.accessToken && window.location.pathname.startsWith('/login')) {
+      window.location.assign('/')
+    }
+  })
+}
+
 export function loadSession() {
   authState.accessToken = storageGet(ACCESS_KEY) || ''
   authState.refreshToken = storageGet(REFRESH_KEY) || ''
@@ -107,6 +134,7 @@ export function loadSession() {
     authState.user = null
   }
   authState.ready = true
+  installCrossTabSync()
   return authState
 }
 
