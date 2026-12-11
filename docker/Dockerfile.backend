@@ -23,9 +23,7 @@ COPY . .
 # (its own independent container). Rewrite the loopback host in `auth.base_url`
 # and `auth.jwks_url` to `host.docker.internal` the same way. The PORT is kept
 # verbatim from config.yaml, so changing the authserver port never requires
-# touching this Dockerfile (previously this line hard-coded `:9000`, so a
-# non-default authserver port silently left the in-image auth URLs pointing at
-# the container's own loopback). The rewrite is scoped to those two keys so
+# touching this Dockerfile. The rewrite is scoped to those two keys so
 # browser-facing URLs such as `static_path` are never altered, and non-loopback
 # (remote) auth URLs are left untouched. The backend also uses these URLs for its
 # own /auth/* reverse-proxy route, so the same rewrite covers that path too.
