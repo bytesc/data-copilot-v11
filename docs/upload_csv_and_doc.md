@@ -47,7 +47,7 @@ pandas 读取 CSV 后逐列推断：
 | `float64` | `Float` | pandas 自动推断 |
 | `datetime64` | `DateTime` | pandas 自动推断 |
 | `bool` | `Boolean` | pandas 自动推断 |
-| `object`（字符串） | `VARCHAR(n)` 或 `Text` | 先取 `min(非空值最大字符长度×2, 8000)`，再判断 ≤ 500 → 仅当原始最大长度 ≤ 250 时用 `VARCHAR(长度×2)`，否则 `Text`（8000 上限实际不可达） |
+| `object`（字符串） | `VARCHAR(n)` 或 `Text` | 取非空值的最大字符长度 L：L ≤ 250 时用 `VARCHAR(L×2)`，否则用 `Text`（代码里先算 `min(L×2, 8000)` 再判断是否 ≤ 500，因 500 阈值始终先命中，8000 上限不可达） |
 | 全空列 | `VARCHAR(255)` | 无数据时回退 |
 
 ### 名称清洗

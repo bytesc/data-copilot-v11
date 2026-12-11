@@ -35,7 +35,7 @@ mcp_servers:
 
 > `timeout` / `call_timeout` 由 `MCPClient` 读取（`agent/tools/mcp_client/mcp_client.py`）；非正数或缺省时回退到默认值（一般请求 30s，`tools/call` 120s）。`tools/call` 也可在代码中通过 `call_tool(..., timeout=...)` 逐次覆盖。
 
-> 功能总开关为 `config/config.yaml` 的 `enable_mcp`（默认 `true`），设为 `false` 时 `explore_mcp` / `exe_mcp` 两个 action 被禁用，且 `FUNCTION_DICT` 不再包含 `exe_mcp`（`agent/tools/get_function_info.py` 仅在 `enable_mcp` 为 true 时加入该函数），因此关闭后 `exe_mcp` 也不会出现在函数选择列表里、生成的代码无法调用它。
+> 功能总开关为 `config/config.yaml` 的 `enable_mcp`（代码缺省 `true`；随附的 `config/config.example.yaml` 写的是 `false`），设为 `false` 时 `explore_mcp` / `exe_mcp` 两个 action 被禁用，且 `FUNCTION_DICT` 不再包含 `exe_mcp`（`agent/tools/get_function_info.py` 仅在 `enable_mcp` 为 true 时加入该函数），因此关闭后 `exe_mcp` 也不会出现在函数选择列表里、生成的代码无法调用它。
 
 ## 2. 启动 MCP 服务器
 

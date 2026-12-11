@@ -182,7 +182,7 @@ function subPhaseLabel(name) {
 
 在 act 章节下添加 SSE 事件流说明：
 
-```markdown
+````markdown
 ### my_new_action
 
 ```
@@ -192,20 +192,20 @@ function subPhaseLabel(name) {
   {type:"done",    sub_phase:"my_new_action", content:"...", param1:"..."}
   {type:"history", history:[...]}
 ```
-```
+````
 
 ### 9. `docs/conversation_history_structure.md` — 文档
 
 在 act 章节下添加历史结构说明：
 
-```markdown
+````markdown
 ### my_new_action
 
 ```json
 {"role":"assistant","type":"act","action":"my_new_action",
  "param1":"...","result":"执行完成"}
 ```
-```
+````
 
 ## 完整示例：`web_search` 动作
 

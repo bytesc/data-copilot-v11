@@ -94,7 +94,7 @@
 
 **自定义函数（custom functions，可插拔）**：领域/业务相关函数定义在 `agent/tools/custom_tools_def.py`，按函数定义所在模块自动识别为自定义函数（`CUSTOM_FUNC_NAMES`），注册进 `FUNCTION_DICT` 后即对 LLM 与代码执行命名空间生效——按需增删该文件即可插拔，无需改动框架代码。自定义函数会自动归入 `explore_functions` 的 `Custom` 分类，并可通过 `/api/tools/custom-functions` 单独列出。**具体自定义函数因部署而异，此处不逐一列举。**
 
-> `search_web`、`fetch_webpage` 等未加入 `FUNCTION_DICT`（保持禁用）；`exe_mcp` 仅 `enable_mcp=true` 时注册。
+> `search_web`、`fetch_webpage` 等未加入 `FUNCTION_DICT`，因此不出现在函数目录与代码生成提示词中（LLM 不会主动选用）。但注意：沙箱执行命名空间**仍绑定**了这两个函数（`sandbox/runner.py` 的回退列表，不受 `enable_web_search`/`enable_fetch_url` 控制），生成的代码若直接调用它们仍会联网，联网范围受 `config/sandbox.yaml` 的网络白名单约束（默认放行 `duckduckgo.com` 等）。`exe_mcp` 仅 `enable_mcp=true` 时注册。
 
 ### 动作类型
 
@@ -320,6 +320,7 @@ Docker 部署请见 [`docs/deployment.md`](docs/deployment.md)。
 | [`vue-front/README.md`](vue-front/README.md) | Vue 前端开发与构建说明 |
 | [`vue-front/docker.md`](vue-front/docker.md) | 前端 Docker 部署 |
 | [`mcpserver/README.md`](mcpserver/README.md) | MCP 测试服务器说明 |
+| [`token_proxy/README.md`](token_proxy/README.md) | OpenAI 兼容转发代理：真实 token 不下发，按代理 key 限制目标 / 客户端 IP / 模型 |
 
 ## 开源许可
 

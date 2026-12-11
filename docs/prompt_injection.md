@@ -373,16 +373,6 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 
 ---
 
-## LLM 搜索流程
-
-> 说明：知识检索由 `explore_*` act 阶段的提示词直接完成，见上文各注入分析。
-
-| 函数 | 说明 |
-|------|------|
-| `get_guide_db(guide_type, key=None, threshold=0.3)` | 读取 `guide` 表中指定 `type`（`code`/`think`/`doc`/`action`/`observe`）的全部记录，供对应注入点使用 |
-
----
-
 ## 设置方法
 
 | 函数 | 写入表 | 所在文件 |
@@ -390,6 +380,8 @@ cot_prompt = pre_prompt + function_prompt + function_info +
 | `set_base_knowledge(text)` | `base_knowledge` | `agent/tools/base_knowledge/set_base_knowledge.py` |
 | `set_code_guide(text)` | `guide`（type=code） | `agent/tools/base_knowledge/set_code_guide.py` |
 | `set_think_guide(text)` | `guide`（type=think） | `agent/tools/base_knowledge/set_think_guide.py` |
+
+> 读取侧对应函数：`get_guide_db(guide_type, key=None, threshold=0.3)` 从 `guide` 表读取指定 `type`（`code`/`think`/`doc`/`action`/`observe`）的全部记录，供对应注入点使用（`agent/tools/base_knowledge/get_base_knowledge.py`）。知识检索由各 `explore_*` act 阶段的提示词直接完成，见上文各注入分析。
 
 写入后，下一次访问 `BASE` 等变量时自动生效，无需重启。
 

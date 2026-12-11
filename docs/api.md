@@ -4,9 +4,11 @@ Base URL: `http://<host>:8008`
 
 > **统一请求信封（必填）**：JSON `POST/PUT/PATCH` 必须发送
 > `{"meta": {"model": "...", "reasoning_effort": "...", "style": "...", "use_images": true}, "data": {...}}`。
-> 下文请求体示例若无特别说明，展示的是 `data` 内容。信封为**必填**：中间件解包 `meta`（用于本次 LLM 调用）与 `data`（作为转发给接口的新请求体）；请求体缺少 `meta`(对象) 或 `data` 字段时会返回 `400`（`code` 为 `envelope_required`），不再兼容旧的普通 JSON 主体。唯一例外是 `POST /api/doc-workspace/save/{filename}`：该路由豁免信封解包，裸 `{"content": ...}` 与信封两种格式均接受。
-> 模型选项（`model`/`reasoning_effort`/`style`/`use_images`）只能经信封（JSON）或 Multipart 的 `meta` 表单字段传入，后者目前仅 `/upload-txt/` 会读取。
-> `reasoning_effort` / `style` 为空字符串表示 `Default`。`use_images` 控制是否随请求上传 blackboard 图片，仅对 `supports_images=true` 的模型生效；未携带时按模型能力取默认值。后端不保存选择，GET/DELETE 不使用信封。
+> 下文请求体示例若无特别说明，展示的是 `data` 内容。
+> 信封为**必填**：中间件解包 `meta`（用于本次 LLM 调用）与 `data`（作为转发给接口的新请求体）；请求体缺少 `meta`(对象) 或 `data` 字段时返回 `400`（`code` 为 `envelope_required`），不再兼容旧的普通 JSON 主体。
+> 唯一例外是 `POST /api/doc-workspace/save/{filename}`：该路由豁免信封解包，裸 `{"content": ...}` 与信封两种格式均接受。
+> 模型选项（`model`/`reasoning_effort`/`style`/`use_images`）只能经信封（JSON）或 Multipart 的 `meta` 表单字段传入；后者目前仅 `/upload-txt/` 会读取。`reasoning_effort` / `style` 为空字符串表示 `Default`。
+> `use_images` 控制是否随请求上传 blackboard 图片，仅对 `supports_images=true` 的模型生效；未携带时按模型能力取默认值。后端不保存选择，GET/DELETE 不使用信封。
 > **用户上传图片**不走 Multipart、也没有独立接口：前端把图片以 base64 放进 `data.conversation_history` 的 user 条目的 `uploaded` 字段（`[{"name": "a.png", "data": "data:image/png;base64,..."}]`）。后端信封中间件会解码保存为 `tmp_imgs/upload_<8位小写字母>.png`，把 `uploaded` 改写为文件名列表，并追加合并进 blackboard 的 `selected_images` 区域。详见 [4. Agent 核心流程](#4-agent-核心流程-sse-流式) 的「用户上传图片」小节。
 
 ---
@@ -373,7 +375,7 @@ data: {"type":"error","content":"..."}
 data: {"type":"done","content":""}
 ```
 
-> **Think / Action / Observe 三个流的完整事件集**：除 `chunk` 外，还会发出 `msg`（阶段提示）、`reasoning_chunk`、终态 `done`（Think/Observe 附带 `plan_result`，Action 附带 `action_result`）、收尾的 `history` 事件（携带保存后的会话历史），以及失败时的 `error`。`fatal: true` 出现于两种情形：① Think/Action/Observe/Act 任一阶段**顶层捕获到未处理异常**；② Think/Action/Observe **解析重试耗尽**。注意 Act 的 `explore_*` 解析重试耗尽错误**不带** `fatal`（它只终止该次子探索，act 随后仍会追加 `history`）。各事件的字段与顺序详见 `docs/sse_event_flow.md`。
+> **Think / Action / Observe 三个流的完整事件集**：除 `chunk` 外，还会发出 `msg`（阶段提示）、`reasoning_chunk`、终态 `done`（Think/Observe 附带 `plan_result`，Action 附带 `action_result`）、收尾的 `history` 事件（携带保存后的会话历史），以及失败时的 `error`。`fatal` 的触发条件（Think/Action/Observe/Act 顶层未处理异常，或 Think/Action/Observe 解析重试耗尽）与 `history` 的补发规则见 `docs/sse_event_flow.md` 的「说明」节；各事件的字段与顺序亦详见该文档。
 
 ### POST `/api/think/stream/`
 
