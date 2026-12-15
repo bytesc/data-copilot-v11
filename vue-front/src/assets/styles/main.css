@@ -136,7 +136,7 @@ html, body {
 
 .theme-toggle {
   position: fixed;
-  bottom: 16px;
+  bottom: 88px;
   right: 16px;
   width: 40px;
   height: 40px;
@@ -824,12 +824,53 @@ html, body {
   min-height: 48px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
 }
 
 .context-info-label {
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.icp-links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.icp-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.icp-copyright {
+  color: var(--text-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.icp-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 13px;
+  transition: color 0.2s;
+}
+
+.icp-link:hover {
+  color: var(--accent-blue);
+}
+
+.icp-link-icon {
+  width: 15px;
+  height: 15px;
 }
 
 .question-textarea,
