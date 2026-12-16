@@ -842,6 +842,19 @@ html, body {
   font-weight: 700;
 }
 
+.context-info-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.context-info-hint {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .icp-links {
   display: flex;
   align-items: center;
@@ -900,6 +913,10 @@ html, body {
   .context-info-label {
     font-size: 11px;
     line-height: 1.4;
+  }
+
+  .context-info-hint {
+    font-size: 11px;
   }
 
   .icp-right {

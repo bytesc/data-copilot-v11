@@ -1,12 +1,29 @@
+<!--
+  Data-Copilot — Copyright (c) 2026 bytesc (https://www.bytesc.top)
+  Project: https://github.com/bytesc/data-copilot-v11 | https://gitee.com/bytesc
+  Licensed under the MIT License.
+
+  All rights reserved. This copyright and attribution notice is part of the
+  Software and must be retained in all copies or substantial portions of the
+  Software. Do not remove, hide, or modify this notice without written
+  permission from the copyright holder.
+-->
 <template>
   <div class="icp-area">
+    <!--
+      ICP / attribution region — the "Powered by Data-Copilot" and copyright
+      links below constitute the attribution notice. Retain them intact.
+    -->
     <div class="context-info-row">
-      <a
-        class="context-info-label"
-        href="https://github.com/bytesc/data-copilot-v11"
-        target="_blank"
-        rel="noopener noreferrer"
-      >Powered by <strong>Data-Copilot</strong></a>
+      <div class="context-info-left">
+        <a
+          class="context-info-label"
+          href="https://github.com/bytesc/data-copilot-v11"
+          target="_blank"
+          rel="noopener noreferrer"
+        >Powered by <strong>Data-Copilot</strong></a>
+        <span class="context-info-hint">· AI-generated content for reference only</span>
+      </div>
       <div class="icp-right">
         <a
           class="icp-copyright"
