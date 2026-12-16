@@ -830,6 +830,16 @@ html, body {
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.5;
+  text-decoration: none;
+  transition: color 0.2s;
+}
+
+.context-info-label:hover {
+  color: var(--accent-blue);
+}
+
+.context-info-label strong {
+  font-weight: 700;
 }
 
 .icp-links {
@@ -849,6 +859,12 @@ html, body {
   color: var(--text-muted);
   font-size: 13px;
   white-space: nowrap;
+  text-decoration: none;
+  transition: color 0.2s;
+}
+
+.icp-copyright:hover {
+  color: var(--accent-blue);
 }
 
 .icp-link {
