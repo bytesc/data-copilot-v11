@@ -174,6 +174,11 @@ cd authserver && pip install -r requirements.txt && python server.py   # :9001
 python main.py                                                        # :8019
 ```
 
+- **启动顺序：先 authserver（`:9001`）、再主后端（`main.py`）。** 主后端启动时若 `enable_auth=true` 会探一次
+  `auth.jwks_url`：不可达时 `allow_guest=false`（强制登录）**直接启动失败**，`allow_guest=true`（默认）只打
+  `[ERROR] authserver JWKS is not reachable at startup` 并继续启动（游客仍可聊天）。取到公钥前所有需登录的
+  `/api/*` 都是 401（游客路径不验签，故「能聊天、登录后 401」即此）。公钥按需重建（authserver 可用后
+  **自动恢复**，无需重启后端）。
 - authserver 首启：生成 RS256 密钥 → 建鉴权库（缺失时）→ 建表 → 种子 admin（首登强制改密）。
 - Docker：`docker/docker-compose.auth.yml` 单独跑 `auth` 容器、前端 `nginx` 将 `/auth/` 反代到
   `host.docker.internal:8019`（主后端），主后端再透明转发到 authserver

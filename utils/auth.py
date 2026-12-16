@@ -114,26 +114,87 @@ def service_token() -> Optional[str]:
 # JWKS + token verification
 # --------------------------------------------------------------------------
 
+# The JWKS client is built LAZILY (on the first verification request), NOT at
+# import time. Building it eagerly meant a backend started while the authserver
+# was down could capture a permanently broken client and then reject every token
+# with a SILENT 401 until it was restarted. Building lazily lets the first
+# request after the authserver becomes reachable do the work, and a transient
+# failure is retried on the next request instead of disabling auth for the
+# whole process lifetime (see docs/deployment.md).
 _jwk_client = None
-if PyJWKClient is not None and _JWKS_URL:
-    try:
-        _jwk_client = PyJWKClient(
-            _JWKS_URL,
-            cache_keys=True,
-            cache_jwk_set=True,
-            lifespan=300,
-            timeout=5,
-        )
-    except Exception as exc:  # pragma: no cover
-        print(f"[WARNING] Failed to init JWKS client: {exc}", flush=True)
+_jwk_client_lock = threading.Lock()
+
+# Rate-limit the JWKS failure log so a prolonged authserver outage does not
+# print one line per rejected request.
+_JWKS_LOG_INTERVAL = 30.0
+_jwks_log_lock = threading.Lock()
+_jwks_last_log = 0.0
+
+
+def _jwks_log(message):
+    """Print a JWKS problem at most once per _JWKS_LOG_INTERVAL seconds."""
+    global _jwks_last_log
+    now = time.time()
+    with _jwks_log_lock:
+        if now - _jwks_last_log < _JWKS_LOG_INTERVAL:
+            return
+        _jwks_last_log = now
+    print(f"[authserver] JWKS {message}", flush=True)
+
+
+def _get_jwk_client():
+    """Return the JWKS client, building it on demand (thread-safe)."""
+    global _jwk_client
+    if _jwk_client is not None:
+        return _jwk_client
+    if PyJWKClient is None or not _JWKS_URL:
+        return None
+    with _jwk_client_lock:
+        if _jwk_client is None:
+            try:
+                _jwk_client = PyJWKClient(
+                    _JWKS_URL,
+                    cache_keys=True,
+                    cache_jwk_set=True,
+                    lifespan=300,
+                    timeout=5,
+                )
+            except Exception as exc:  # pragma: no cover
+                _jwks_log(f"client init failed for {_JWKS_URL}: {exc}")
+                return None
+    return _jwk_client
+
+
+def _invalidate_jwk_client(reason):
+    """Drop the cached JWKS client so the next request rebuilds/refetches it.
+
+    Called when fetching a signing key fails (authserver down / still starting /
+    key rotated): keeping a client that cannot reach the JWKS would make the
+    401 permanent for the process lifetime, which is the silent failure this
+    lazy (re)building exists to avoid.
+    """
+    global _jwk_client
+    with _jwk_client_lock:
         _jwk_client = None
+    _jwks_log(f"unreachable at {_JWKS_URL} ({reason}); will retry")
 
 
 def _decode(token):
     """Verify signature + claims. Raises jwt.PyJWTError on any failure."""
-    if _jwk_client is None:
+    client = _get_jwk_client()
+    if client is None:
         raise jwt.InvalidTokenError("JWKS client is not configured")
-    signing_key = _jwk_client.get_signing_key_from_jwt(token)
+    try:
+        signing_key = client.get_signing_key_from_jwt(token)
+    except jwt.InvalidTokenError:
+        # Malformed/undecodable token: not a JWKS reachability problem, so keep
+        # the cached client and just reject this token.
+        raise
+    except Exception as exc:
+        # Anything else (connection refused, timeout, empty/kid-mismatched JWKS)
+        # is a JWKS problem: drop the client so the next request retries.
+        _invalidate_jwk_client(str(exc) or exc.__class__.__name__)
+        raise
     return jwt.decode(
         token,
         signing_key.key,
@@ -142,6 +203,40 @@ def _decode(token):
         issuer=_ISSUER,
         options={"require": ["exp", "sub"], "verify_aud": bool(_AUDIENCE)},
     )
+
+
+class AuthStartupError(RuntimeError):
+    """Raised at startup when auth is mandatory but the authserver is unreachable."""
+
+
+def startup_auth_check():
+    """Probe the authserver once at startup and surface the result loudly.
+
+    The backend does not otherwise touch the authserver at startup, so a
+    missing/unreachable authserver used to show up only as silent 401s later.
+    When ``allow_guest`` is true (default) an unreachable authserver is logged
+    as ``[ERROR]`` and startup continues (guest chat still works, and JWKS
+    verification retries per request). When ``allow_guest`` is false the whole
+    app is unusable without auth, so an unreachable authserver aborts startup
+    (mirroring the structural-config fail-fast convention).
+    """
+    if not _ENABLE_AUTH or not _JWKS_URL:
+        return
+    try:
+        reachable = httpx.get(_JWKS_URL, timeout=auth_timeout()).status_code == 200
+    except Exception:
+        reachable = False
+    if reachable:
+        return
+    detail = (
+        f"authserver JWKS is not reachable at startup ({_JWKS_URL}). "
+        "Start the authserver BEFORE the backend; token verification retries "
+        "automatically once it becomes reachable."
+    )
+    if not _ALLOW_GUEST:
+        print(f"[FATAL] {detail}", flush=True)
+        raise AuthStartupError(detail)
+    print(f"[ERROR] {detail}", flush=True)
 
 
 # --------------------------------------------------------------------------

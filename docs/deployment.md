@@ -160,6 +160,11 @@ auth:
 cd authserver && pip install -r requirements.txt && python server.py   # 监听 :9001
 ```
 
+> **启动顺序：先起 authserver，再起主后端**（`python main.py`）。主后端只持公钥、本地验签；若它启动时
+> authserver 不可达，会在启动日志打印 `[ERROR] authserver JWKS is not reachable at startup`（`allow_guest=false`
+> 时直接启动失败），此后取到公钥前所有 `/api/*` 都会是 401（能聊天是因为游客路径不验签）。后端会在
+> authserver 可用后**按需重建公钥、自动恢复**，不必再重启后端。
+
 ```bash
 docker compose -f docker/docker-compose.auth.yml -p dc-auth up -d --build   # 容器
 docker compose -f docker/docker-compose.auth.yml -p dc-auth logs auth
@@ -246,6 +251,8 @@ proxy_pass http://host.docker.internal:8019;   # backend（含 /auth/*）
 python main.py      # 后端（另一个终端）
 python front.py     # 前端 → http://localhost:<前端端口>/
 ```
+
+> **顺序**：`python main.py` 前先确认 authserver（`:9001`）已在运行（见上）；否则主后端取不到验签公钥，登录后 `/api/*` 会一直 401（能聊天是因为游客路径不验签）。
 
 **不改端口（默认）** —— `front.py` 顶部常量用默认值，不用改：
 
@@ -400,6 +407,7 @@ mysql -u root -p -e "CREATE USER IF NOT EXISTS 'readonly'@'%' IDENTIFIED BY '123
 | 接口返回 `429`（响应体 `code: llm_token_limit`） | 触发了 LLM token 限额（`enable_llm_token_limit`）：调用方近 24 小时（滚动窗口）`llm_log` 的 token 用量已达其限额（登录用户为 `user_profile.token_limit` 或 config `llm_token_limit_default`；游客为 `llm_token_limit_guest`）。调大对应限额、关闭 `enable_llm_token_limit`，或等待滚动窗口滑出。仅调用 LLM 的接口会出现，前端按 interrupt 暂停 |
 | 后端一直卡在 `Waiting for MySQL to be ready` | 确认查询库（querydb 3307）可达且示例 config 的 DSN 端口写对（本机 docker 库写宿主发布端口）；库名与 `docker-init.querydb.sql` 一致；必要时 `docker compose -f docker/docker-compose.querydb.yml -p dc-querydb down -v` 重初始化 |
 | 登录/编辑接口返回 401（`code: unauthorized`） | 未携带或 token 失效。确认已登录；主后端能否访问 `auth.jwks_url`；token 是否过期（access 15min，会自动刷新） |
+| **能聊天（游客）、但登录后所有 `/api/*` 一直 401** | **authserver 未就绪**：主后端只持公钥本地验签，取不到公钥就把每个 token 当成无效（静默 401）。**先起 authserver、再起后端**（启动顺序见上）；后端会在 authserver 可用后按需重建验签公钥、**自动恢复**，无需再重启后端。启动日志出现 `[ERROR] authserver JWKS is not reachable at startup` 或 `[authserver] JWKS ...` 即此。authserver 侧依赖（如缺 `argon2-cffi`）会让 authserver 启动即崩，需在 authserver 自己的环境 `pip install -r authserver/requirements.txt` |
 | 编辑类接口返回 403（`code: forbidden`） | 当前账号不是 admin。用 admin 登录；`enable_edit` 总开关也须为 true |
 | 用户管理接口返回 503 / `Auth service is not configured` | 示例 config 的 `auth.base_url` 或 `auth_service_token_file` 缺失/不符；确认 authserver 容器已起（9001 已发布）、两端 service token 内容一致 |
 | 容器 `up` 报 `bind source path does not exist`，或宿主机出现 `auth_service_token.txt` 目录 | 共享凭证文件未放置。放好根目录 `auth_service_token.txt` 与 `authserver/auth_service_token.txt`（内容一致）；若宿主机已存在同名**目录**，先删除该目录再重试（挂载已设 `create_host_path: false`，缺失时直接报错而非建目录） |

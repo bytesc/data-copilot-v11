@@ -47,6 +47,7 @@ from utils.auth import (
     require_viewer,
     require_viewer_or_guest,
     resolve_principal,
+    startup_auth_check,
 )
 from utils.request_context import set_current_is_admin, set_current_uid
 
@@ -218,6 +219,13 @@ init_brief_info()
 if _ENABLE_BASE_KNOWLEDGE:
     create_base_knowledge_table()
     create_guide_table()
+
+# Probe the authserver once at startup when auth is enabled. With allow_guest
+# (default) an unreachable authserver is logged as [ERROR] and startup continues
+# so guest chat still works; with allow_guest=false it aborts, since the whole
+# app needs a valid token. Without this, a missing/unreachable authserver
+# surfaced only as silent 401s later (see utils.auth.startup_auth_check).
+startup_auth_check()
 
 
 app = FastAPI()
