@@ -29,12 +29,22 @@
           <router-link to="/profile" class="nav-link" active-class="nav-link-active">
             <span class="nav-icon">👤</span> {{ username || 'Profile' }}
           </router-link>
-          <button class="nav-link nav-btn" @click="onLogout">Logout</button>
+          <button class="nav-link nav-btn nav-logout" @click="onLogout">Logout</button>
         </template>
         <router-link v-else to="/login" class="nav-link" active-class="nav-link-active">
           <span class="nav-icon">🔑</span> Login
         </router-link>
       </div>
+
+      <button class="theme-toggle" :title="isDark ? '切换到亮色主题' : '切换到暗色主题'" @click="toggleTheme">
+        <svg v-if="isDark" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+        </svg>
+        <svg v-else viewBox="0 0 24 24">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+      </button>
     </nav>
 
     <div class="page-content">
@@ -44,16 +54,6 @@
     <IcpArea />
     <ToastHost />
     <ConfirmDialog />
-
-    <button class="theme-toggle" :title="isDark ? '切换到亮色主题' : '切换到暗色主题'" @click="toggleTheme">
-      <svg v-if="isDark" viewBox="0 0 24 24">
-        <circle cx="12" cy="12" r="4"></circle>
-        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
-      </svg>
-      <svg v-else viewBox="0 0 24 24">
-        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-      </svg>
-    </button>
   </div>
 </template>
 
@@ -218,6 +218,10 @@ onMounted(async () => {
   .nav-link {
     padding: 6px 10px;
     font-size: 12px;
+  }
+
+  .nav-logout {
+    display: none;
   }
 }
 </style>

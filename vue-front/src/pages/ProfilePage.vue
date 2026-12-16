@@ -74,6 +74,10 @@
             </button>
           </div>
         </section>
+
+        <div class="logout-area">
+          <button class="btn-danger" @click="onLogout">Log out</button>
+        </div>
       </template>
     </div>
   </div>
@@ -81,9 +85,13 @@
 
 <script setup>
 import { reactive, ref, onMounted } from 'vue'
-import { authState, changePassword } from '@/utils/auth.js'
+import { useRouter } from 'vue-router'
+import { authState, changePassword, logout } from '@/utils/auth.js'
+import { confirmDialog } from '@/utils/confirm.js'
+import { reloadConfig } from '@/utils/config.js'
 import { fetchProfile, updateProfile } from '@/utils/api.js'
 
+const router = useRouter()
 const loading = ref(true)
 const error = ref('')
 const saving = ref(false)
@@ -184,6 +192,19 @@ async function submitPassword() {
 }
 
 onMounted(load)
+
+async function onLogout() {
+  const confirmed = await confirmDialog({
+    title: 'Log out',
+    message: 'Are you sure you want to log out?',
+    confirmText: 'Log out',
+    danger: true,
+  })
+  if (!confirmed) return
+  await logout()
+  await reloadConfig()
+  router.replace('/')
+}
 </script>
 
 <style scoped>
@@ -306,6 +327,29 @@ onMounted(load)
 .btn-primary:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+.logout-area {
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-color);
+}
+
+.btn-danger {
+  width: 100%;
+  padding: 10px 16px;
+  background: transparent;
+  color: var(--accent-red);
+  border: 1px solid var(--accent-red);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.btn-danger:hover {
+  background: var(--accent-red);
+  color: #fff;
 }
 
 .ok-text {

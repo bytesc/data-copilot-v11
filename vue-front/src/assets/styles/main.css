@@ -135,11 +135,9 @@ html, body {
 }
 
 .theme-toggle {
-  position: fixed;
-  bottom: 88px;
-  right: 16px;
-  width: 40px;
-  height: 40px;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -148,7 +146,6 @@ html, body {
   border-radius: 50%;
   cursor: pointer;
   color: var(--text-secondary);
-  z-index: 100;
   transition: background 0.2s, color 0.2s;
 }
 
@@ -158,8 +155,8 @@ html, body {
 }
 
 .theme-toggle svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -871,6 +868,45 @@ html, body {
 .icp-link-icon {
   width: 15px;
   height: 15px;
+}
+
+@media (max-width: 768px) {
+  .icp-area {
+    padding: 6px 10px;
+  }
+
+  .context-info-row {
+    padding: 5px 10px;
+    min-height: 0;
+    gap: 4px 12px;
+  }
+
+  .context-info-label {
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  .icp-right {
+    gap: 10px 12px;
+  }
+
+  .icp-copyright {
+    font-size: 11px;
+  }
+
+  .icp-links {
+    gap: 10px;
+  }
+
+  .icp-link {
+    font-size: 11px;
+    gap: 4px;
+  }
+
+  .icp-link-icon {
+    width: 12px;
+    height: 12px;
+  }
 }
 
 .question-textarea,
