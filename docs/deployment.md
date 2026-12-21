@@ -117,14 +117,25 @@ frontend  -> host.docker.internal:8019 (backend; /auth/* 也发给 backend，再
 独立容器，只连**鉴权库**（authdb，宿主 3309），不接触业务库/系统库。
 
 **首次启动自动完成**：生成 RS256 密钥对到 `authserver/keys/`；在鉴权库建表
-（`auth_user` / `refresh_token` / `admin_audit`）；若库内无 admin，按示例 config 的
-`bootstrap_admin` 建一个**首登强制改密**的 admin。
+（`auth_user` / `refresh_token` / `admin_audit` / `email_verification` / `email_blacklist`）；
+若库内无 admin，按示例 config 的 `bootstrap_admin` 建一个**首登强制改密**的 admin。
 
 **必须两端一致的文件**：`authservice token`
 - `authserver/auth_service_token.txt`（authserver 侧）
 - `auth_service_token.txt`（主后端侧，仓库根目录）
 
 两文件内容须相同（主后端→authserver 内部调用凭证）；均已被 `.gitignore` 忽略。
+
+**邮箱注册验证（可选）**：由 `authserver/auth_config.yaml` 的 `email_verification` 控制
+（Docker 参考 `authserver/auth_config.docker.example.yaml`）。`enabled=false` 时与改造前完全一致；开启后注册需邮箱验证码、
+邮件含退订链接、管理员可管黑名单。SMTP 密码/授权码存 `authserver/auth_smtp_password.txt`
+（与 service token 同样 `.gitignore`，**不进 YAML**）。
+
+- **非容器**：编辑 `auth_config.yaml` 的 `email_verification` 与 `auth_smtp_password.txt`，重启 authserver 生效。
+- **Docker**：`auth_config.yaml` 与 `auth_smtp_password.txt` 由 `Dockerfile.auth` 的 `COPY authserver/ .`
+  在 `--build` 时打进镜像——**请在 build 前放好** `authserver/auth_smtp_password.txt`（可空）。该文件同时以
+  **只读 bind mount** 挂入（`docker-compose.auth.yml`，与 service token 一样设 `create_host_path: false`，
+  **宿主缺文件时 `up` 直接报错**）。启用后 auth 容器需能**出站**访问 `email_verification.smtp_port`（如 465/587）。
 
 **改 `authserver/auth_config.yaml`**（Docker 参考 `authserver/auth_config.docker.example.yaml`）：
 
@@ -208,12 +219,13 @@ docker compose -f docker/docker-compose.frontend.yml -p dc-frontend down
 ```
 
 > 首次 `build` 前准备共享凭证：根目录 `auth_service_token.txt` 与 `authserver/auth_service_token.txt`，**内容一致**；
+> 若用邮箱注册验证，再放 `authserver/auth_smtp_password.txt`（不启用时可空）。
 > `authserver/keys/` 会以卷持久化到宿主机（首启自动生成密钥）。前端 nginx 将 `/auth/`、`/api/`、`/upload-*`、
 > `/tmp_imgs/` **全部**反代到 `host.docker.internal:8019`（backend）；`/auth/*` 再由 backend 透明转发到 authserver。
 >
-> 两个凭证文件以 `create_host_path: false` 的只读 bind mount 挂入容器：**文件缺失时 `up` 会直接报错**
-> （`bind source path does not exist`），不会像默认行为那样在宿主机静默创建一个同名**目录**。若你曾用旧配置启动过、
-> 宿主机已存在名为 `auth_service_token.txt` 的目录，请先删掉该目录、放入真正的文件，再重新 `up`。
+> 三个凭证文件（`auth_service_token.txt`（authserver 侧）、`auth_smtp_password.txt`）以 `create_host_path: false`
+> 的只读 bind mount 挂入容器：**文件缺失时 `up` 会直接报错**（`bind source path does not exist`），不会像默认行为
+> 那样在宿主机静默创建一个同名**目录**。若宿主机已存在同名**目录**，请先删掉该目录、放入真正的文件，再重新 `up`。
 
 **不改端口（默认）** —— 各 compose 文件与 `docker/nginx.conf` 用现有默认值，不用改：
 

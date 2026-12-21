@@ -24,6 +24,15 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # SMTP 密码/授权码（邮箱注册验证用），与 service token 同等对待：从宿主机
+      # 挂载，避免把秘密打进镜像。功能未启用时可放一个空文件；宿主缺该文件时 up
+      # 会像上面一样直接报错。详见 authserver/README.md 的 email_verification。
+      - type: bind
+        source: ../authserver/auth_smtp_password.txt
+        target: /app/authserver/auth_smtp_password.txt
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       - PYTHONUNBUFFERED=1
     # 让容器内能用 host.docker.internal 访问宿主机上的鉴权库（只对 localhost DSN 生效）。

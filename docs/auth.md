@@ -56,6 +56,10 @@ flowchart LR
 | `auth_user` | `uid`(PK,UUID)、`username`、`email`、`password_hash`(argon2id)、`role`、`status`、`token_version`、`must_change_password`、时间戳 |
 | `refresh_token` | `jti`(PK)、`uid`、`token_hash`(sha256)、`expires_at`、`revoked` |
 | `admin_audit` | `id`、`actor_uid`、`action`、`target_uid`、`detail`、`created_at` |
+| `email_verification` | `id`(PK)、`email`(索引)、`purpose`、`code_hash`(sha256)、`expires_at`、`attempts`、`consumed`、`bypass`、`created_at`——注册邮箱验证码；`bypass=1` 表示发信失败且策略为 allow 的免验回退记录 |
+| `email_blacklist` | `email`(PK)、`reason`(`unsubscribe`/`admin`)、`created_at`——退订或管理员拉黑的邮箱 |
+
+> 全部鉴权表由 authserver 启动时的 `create_all` 自动创建（详见 §8），无需手工迁移；`email_verification` / `email_blacklist` 即使功能关闭也会建好备用。
 
 **系统库**（主后端，一般信息）：
 
@@ -93,6 +97,12 @@ flowchart LR
 - **注册限流**：按客户端 IP 限制单位时间内的注册次数。经 `front.py`/nginx 反代时，
   authserver 将 `trust_proxy` 设为 `true`，取 `X-Forwarded-For` **最右端**（由可信代理追加、
   不可伪造）作为客户端 IP；`false` 时改用 `request.client.host`（直连方 IP），否则所有客户端会共用代理 IP 的同一份额度。
+- **邮箱注册验证（可选，`email_verification`）**：authserver 配置项 `email_verification.enabled`
+  为**总开关**，为 `false` 时行为与改造前**完全一致**（注册不需要验证码、不查黑名单）。开启后注册需邮箱验证码：
+  取码按**每邮箱 + 每 IP** 双重限流；发信失败由 `on_smtp_error` 决定回退到关闭（`allow`，该邮箱本次免验）
+  还是拒绝注册（`block`，返回 `502`）。邮件含验证码与**退订链接**（`GET /auth/email/unsubscribe`，HMAC 签名，点即入黑名单）；
+  管理员可经 `/auth/internal/email-blacklist` 增删查黑名单。前端是否显示验证码输入由后端 `/api/config` 下发的
+  `email_verification` 决定（后端从 authserver `GET /auth/email/status` 取，失败按关闭处理）。
 
 ---
 
@@ -142,6 +152,13 @@ flowchart LR
 - 主后端：身份字段经 `service token` 调 authserver `/auth/internal/users*`；profile 字段读写本地
   `user_profile`；按 uid 在应用层合并返回。
 
+**邮箱注册验证（可选，`email_verification.enabled=true`）**
+1. 前端经主后端 `POST /auth/email/verification-code {email}` 取码（authserver 校验黑名单/未注册、双限流、发信、落哈希）。
+2. 用户点邮件里的退订链接 `GET /auth/email/unsubscribe`（`unsubscribe_base_url` 指向主后端入口）→ 邮箱入黑名单。
+3. 前端 `POST /auth/register {username,email,password,email_code}`；authserver 核销验证码后建号（`bypass` 回退记录可免码）。
+4. 前端是否渲染验证码输入：启动时 `GET /api/config` 返回 `email_verification`（后端从 authserver `GET /auth/email/status` 取，60s 缓存，失败按关闭）。
+5. 管理员在主后端聚合的 admin 接口之外，可直调 authserver `/auth/internal/email-blacklist`（GET/POST/DELETE，service token 或 admin JWT）。
+
 ---
 
 ## 7. 配置
@@ -161,9 +178,12 @@ auth:
 ```
 
 **authserver `authserver/auth_config.yaml`**：`server`、`auth_mysql`、`jwt.*`（算法/TTL/密钥路径）、
-`service_token_file`、`bootstrap_admin`、`login_max_failures`/`login_lockout_seconds`。
+`service_token_file`、`bootstrap_admin`、`login_max_failures`/`login_lockout_seconds`，以及可选的
+`email_verification`（总开关 `enabled`、发信失败策略 `on_smtp_error`=`allow`/`block`、SMTP 主机/端口/加密/账号/发件地址、
+`SMTP 密码文件 smtp_password_file`、验证码 TTL/位数/限流、`unsubscribe_base_url`）——详见 [`authserver/README.md`](../authserver/README.md)。
 
 **共享凭证**：仓库根 `auth_service_token.txt` ↔ `authserver/auth_service_token.txt`，内容必须一致。
+（邮箱验证的 SMTP 密码/授权码单独存 `authserver/auth_smtp_password.txt`，同样 `.gitignore`，不进 YAML。）
 
 ---
 
@@ -201,8 +221,8 @@ python main.py                                                        # :8019
 
 | 区域 | 文件 |
 |------|------|
-| 鉴权服务 | `authserver/{server,auth_config,db,security}.py`、`authserver/auth_config.yaml`、`authserver/README.md` |
-| 后端验签/授权 | `utils/auth.py`、`utils/auth_client.py` |
+| 鉴权服务 | `authserver/{server,auth_config,db,security,mailer}.py`、`authserver/auth_config.yaml`、`authserver/auth_smtp_password.txt`、`authserver/README.md` |
+| 后端验签/授权 | `utils/auth.py`（含 `email_verification_status()`：转述 authserver 的邮箱验证开关给 `/api/config`）、`utils/auth_client.py` |
 | 后端中间件/配置 | `main.py`（`enforce_auth_policy` 中间件、`/api/config`）、`config/get_config.py` |
 | 本人资料 | `agent/profile_router.py`、`data_access/user_profile_db.py` |
 | 用户管理聚合 | `agent/admin_users_router.py` |

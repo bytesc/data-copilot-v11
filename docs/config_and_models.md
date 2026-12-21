@@ -167,7 +167,8 @@ enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（�
 - **`allow_guest`（默认 `true`）**：`false` 时**强制登录**——所有 chat/查询/上传接口都要求有效 token（游客 `401` `code: login_required`），仅 `/api/config`、`/api/models/` 保持公开供前端启动并跳转 `/login`；`enable_auth=false` 时该项无效（此时人人都是 guest）。
 - **校验**：`enable_auth=true` 时 `auth.jwks_url`/`issuer`/`audience`/`service_token_file` 缺失会**中止启动**（`config/get_config.py`）。`auth.base_url` **不在该必填校验内**（缺失不会中止启动），但主后端据此向 authserver 发起内部调用（`/api/admin/*` 用户管理聚合），缺失时相关接口运行期返回 `503`，故 `enable_auth=true` 时仍应配置。
 - **吊销**：停用/改密使 `token_version+1`（角色在创建时固定、不可更改，故不构成吊销触发）；主后端对编辑类请求缓存 45s 校验 `token_version`/`status`，authserver 不可达时 fail-open（token 密钥仍已验签，风险由短 TTL 兜底）。
-- **authserver 自身配置**：独立文件 `authserver/auth_config.yaml`（含 `auth_mysql`、`jwt.*`、`bootstrap_admin`、`login_max_failures`），详见 [`authserver/README.md`](../authserver/README.md)。
+- **authserver 自身配置**：独立文件 `authserver/auth_config.yaml`（含 `auth_mysql`、`jwt.*`、`bootstrap_admin`、`login_max_failures`，以及可选的 `email_verification`），详见 [`authserver/README.md`](../authserver/README.md)。
+- **邮箱注册验证（`email_verification`，authserver 侧）**：`enabled` 总开关（`false` 时注册行为与改造前完全一致）、`on_smtp_error` 发信失败策略（`allow` 回退关闭 / `block` 拒绝注册）、SMTP 主机/端口/加密/账号/发件地址、`smtp_password_file`（密码/授权码存 txt，与 service token 同样 `.gitignore`）、验证码 TTL/位数/限流、`unsubscribe_base_url`。主后端**不读该文件**，而是经 `auth.base_url` 请求 authserver `GET /auth/email/status`，转述为 `/api/config` 的 `email_verification` 字段（60s 缓存，失败按关闭）供前端决定是否渲染验证码输入。
 
 ### LLM 代码执行沙箱 `config/sandbox.yaml`
 

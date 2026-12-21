@@ -46,6 +46,7 @@ Base URL: `http://<host>:8019`
   "enable_edit": true,
   "enable_auth": true,
   "allow_guest": true,
+  "email_verification": { "enabled": false, "code_ttl_seconds": 600 },
   "role": "admin",
   "is_admin": true,
   "username": "admin",
@@ -86,6 +87,8 @@ Base URL: `http://<host>:8019`
 > **`enable_auth` / `allow_guest` / `role` / `is_admin` / `username`**（鉴权相关，新增）：`enable_auth` 为部署总开关；`allow_guest` 为是否允许游客（`false` 时 chat/查询接口也强制登录，见 [11. 认证与用户](#11-认证与用户)）；`role` 为 `admin`/`user`/`anonymous`（鉴权开启但无有效 token 时为 `anonymous`）；`enable_auth=false` 时 `role` 恒为 `guest`、`enable_edit` 回退为配置值（原行为）；`is_admin` 为布尔；`username` 为当前用户名（匿名/guest 时空串）。后端据请求的 `Authorization: Bearer <access_token>` 判断。
 
 > **`max_steps`**: 前端 Agent 循环的步数上限（取自 `config/config.yaml` 的 `max_steps`，`0` 表示不限制）。前端据此在步数超限时暂停该轮（等同 Interrupt），配置注释见 `config/config.yaml`。
+
+> **`email_verification`**（鉴权相关，新增）：注册是否需邮箱验证码，供前端决定是否渲染验证码输入。后端从 authserver `GET /auth/email/status` 取值（60s 缓存），authserver 不可达或未配置该功能时**按关闭**回退。字段：`enabled`（布尔）、`code_ttl_seconds`（验证码有效期秒，前端做提示用）。启用流程见 [11. 认证与用户](#11-认证与用户)。
 
 > GET 请求没有 `meta`，因此 `current_*` 返回默认值（第一个模型、Depth 第一个值、Style `Default`）。前端用 localStorage 的 `data-copilot-llm-config` 缓存模型配置列表和选择；启动时从后端获取并校验，不一致或选择失效时回退默认值。
 
@@ -1021,7 +1024,10 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/auth/register` | 自助注册（role=user，注册即登录）。`{username,email,password}` |
+| POST | `/auth/register` | 自助注册（role=user，注册即登录）。`{username,email,password}`；启用邮箱验证时需加 `email_code` |
+| POST | `/auth/email/verification-code` | 发送注册验证码。`{email}`（仅 `email_verification.enabled=true` 时存在，否则 `404`）。返回 `{sent,verification_required,expires_in}` |
+| GET | `/auth/email/unsubscribe` | 退订：`?email=&token=`（邮件内签名链接）→ 邮箱入黑名单，返回确认页 |
+| GET | `/auth/email/status` | 邮箱验证能力发现：`{email_verification:{enabled,code_ttl_seconds}}`（供后端 `/api/config` 转述给前端） |
 | POST | `/auth/login` | 登录。`{username(或 email),password}` |
 | POST | `/auth/refresh` | 刷新。`{refresh_token}` → 新 access + 新 refresh |
 | POST | `/auth/logout` | 登出。`{refresh_token}` |
@@ -1029,6 +1035,8 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | POST | `/auth/change-password` | 自助改密（需 Bearer）。`{old_password,new_password}` |
 | GET | `/auth/.well-known/jwks.json` | 公钥集 |
 | GET | `/health` | 健康检查 |
+
+> **邮箱注册验证**（可选，`email_verification.enabled`）：为 `false` 时注册与改造前**完全一致**（不校验 `email_code`、不查黑名单），上述 `/auth/email/*` 除 `status` 外均 `404`。开启后取码按**每邮箱 + 每 IP** 限流，发信失败由 `on_smtp_error` 决定回退关闭（`allow`，当日该邮箱免验）或拒绝（`block`，`502`）。详细流程见 [`auth.md`](auth.md) §6。
 
 登录/注册/刷新返回：
 
@@ -1074,6 +1082,18 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 > 列表响应另含顶层 `guest` 字段（`{"total_tokens","last_24h_tokens"}`），为所有游客（`uid=NULL`）匿名会话的合并用量，供页面顶部汇总展示；游客无 uid，故不进入 `users` 数组。
 >
 > **约束**：用户身份（`role`）在创建时固定，**不可切换**（无改角色接口；`PATCH` 不接受 `role`）；admin **不能删除自己**（`DELETE` 自己的 `uid` 返回 `403`），也**不能停用自己**（`POST .../status` 把自己设为 `disabled` 返回 `403`）。
+
+### 邮箱黑名单（authserver `/auth/internal/*`，需 service token 或 admin JWT）
+
+存于 authserver 鉴权库 `email_blacklist`；主后端未单独聚合，管理端可直接调用本组端点（与 `email_verification` 是否启用无关）。
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/auth/internal/email-blacklist?query=&limit=` | 列出黑名单 |
+| POST | `/auth/internal/email-blacklist` | 添加。`{email, reason?}`（`reason` 缺省 `admin`），幂等 |
+| DELETE | `/auth/internal/email-blacklist/{email}` | 移除 |
+
+> 退订链接（`GET /auth/email/unsubscribe`）与管理员添加写入同一张表；写入会记 `admin_audit`。
 
 ### 访问控制小结
 
