@@ -264,6 +264,53 @@ def _fetch_token_state(uid):
         return None
 
 
+# --------------------------------------------------------------------------
+# Email-verification capability (relayed to the SPA through /api/config)
+# --------------------------------------------------------------------------
+
+_EMAIL_STATUS_TTL = 60.0  # seconds to cache the authserver's email-verification flag
+_email_status_lock = threading.Lock()
+_email_status_cache = {"expires_at": 0.0, "value": None}
+
+
+def _fetch_email_status():
+    base_url = auth_base_url()
+    if not base_url:
+        return None
+    url = f"{base_url.rstrip('/')}/auth/email/status"
+    try:
+        resp = httpx.get(url, timeout=auth_timeout())
+        if resp.status_code != 200:
+            return None
+        data = resp.json().get("email_verification") or {}
+        return {
+            "enabled": bool(data.get("enabled")),
+            "code_ttl_seconds": int(data.get("code_ttl_seconds", 600) or 600),
+        }
+    except Exception:
+        return None
+
+
+def email_verification_status() -> dict:
+    """Return the authserver's email-verification capability.
+
+    Cached briefly so ``/api/config`` does not hit the authserver on every poll.
+    Reported OFF (fail-safe) when the authserver is unreachable, not configured,
+    or predates the endpoint (404) — matching the "disabled = legacy behaviour"
+    contract, so the SPA falls back to the pre-verification UI.
+    """
+    now = time.time()
+    with _email_status_lock:
+        cached = _email_status_cache["value"]
+        if cached is not None and _email_status_cache["expires_at"] > now:
+            return cached
+    status = _fetch_email_status() or {"enabled": False, "code_ttl_seconds": 600}
+    with _email_status_lock:
+        _email_status_cache["value"] = status
+        _email_status_cache["expires_at"] = now + _EMAIL_STATUS_TTL
+    return status
+
+
 def token_state_ok(principal: Principal) -> bool:
     """Return False when the user is disabled or the token version is stale.
 

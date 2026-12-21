@@ -31,6 +31,30 @@
           <input v-model="confirmPassword" class="field-input" type="password" autocomplete="new-password" required />
         </label>
 
+        <label v-if="showEmailCode" class="field">
+          <span class="field-label">Email verification code</span>
+          <div class="code-row">
+            <input
+              v-model.trim="emailCode"
+              class="field-input"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              :maxlength="6"
+            />
+            <button
+              type="button"
+              class="btn-code"
+              :disabled="codeSending || countdown > 0"
+              @click="requestCode"
+            >
+              {{ countdown > 0 ? `${countdown}s` : (codeSending ? 'Sending...' : 'Send code') }}
+            </button>
+          </div>
+        </label>
+
+        <div v-if="info" class="form-info">{{ info }}</div>
+
         <div v-if="error" class="form-error">{{ error }}</div>
 
         <button class="btn-primary login-submit" type="submit" :disabled="loading">
@@ -55,10 +79,10 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { login, register } from '@/utils/auth.js'
-import { reloadConfig } from '@/utils/config.js'
+import { login, register, sendEmailCode } from '@/utils/auth.js'
+import { reloadConfig, loadConfig, emailVerificationEnabled } from '@/utils/config.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -68,19 +92,95 @@ const username = ref('')
 const email = ref('')
 const password = ref('')
 const confirmPassword = ref('')
+const emailCode = ref('')
 const error = ref('')
+const info = ref('')
 const loading = ref(false)
+
+// Show the code field only in register mode AND when the authserver (relayed
+// through the backend's /api/config) reports email verification enabled.
+const showEmailCode = computed(
+  () => mode.value === 'register' && emailVerificationEnabled(),
+)
+
+const codeSending = ref(false)
+// Set when the mail service is down and the deployment falls back to disabled
+// (``verification_required: false``): registration then proceeds without a code.
+const codeWaived = ref(false)
+const countdown = ref(0)
+let countdownTimer = null
+
+onMounted(() => {
+  // Ensure the capability flag is loaded even on a direct /login visit; the
+  // computed above reacts to configState once the fetch resolves.
+  loadConfig()
+})
+
+onUnmounted(() => {
+  if (countdownTimer) clearInterval(countdownTimer)
+})
+
+function startCountdown(seconds) {
+  countdown.value = seconds
+  if (countdownTimer) clearInterval(countdownTimer)
+  countdownTimer = setInterval(() => {
+    countdown.value -= 1
+    if (countdown.value <= 0) {
+      clearInterval(countdownTimer)
+      countdownTimer = null
+    }
+  }, 1000)
+}
+
+async function requestCode() {
+  error.value = ''
+  info.value = ''
+  const addr = email.value.trim()
+  if (!addr) {
+    error.value = 'Enter your email first'
+    return
+  }
+  codeSending.value = true
+  try {
+    const res = await sendEmailCode(addr)
+    if (res && res.verification_required === false) {
+      codeWaived.value = true
+      info.value = 'Email verification is temporarily unavailable; you can sign up without a code.'
+    } else {
+      codeWaived.value = false
+      info.value = 'Verification code sent. Check your inbox.'
+      startCountdown(60)
+    }
+  } catch (e) {
+    error.value = e?.message || 'Failed to send verification code'
+  } finally {
+    codeSending.value = false
+  }
+}
 
 function switchMode(next) {
   mode.value = next
   error.value = ''
+  info.value = ''
   confirmPassword.value = ''
+  emailCode.value = ''
+  codeWaived.value = false
 }
 
 async function submit() {
   error.value = ''
+  info.value = ''
   if (mode.value === 'register' && password.value !== confirmPassword.value) {
     error.value = 'Passwords do not match'
+    return
+  }
+  if (
+    mode.value === 'register' &&
+    showEmailCode.value &&
+    !emailCode.value &&
+    !codeWaived.value
+  ) {
+    error.value = 'Enter the email verification code'
     return
   }
   loading.value = true
@@ -88,7 +188,7 @@ async function submit() {
     if (mode.value === 'login') {
       await login(username.value, password.value)
     } else {
-      await register(username.value, email.value, password.value)
+      await register(username.value, email.value, password.value, emailCode.value)
     }
     await reloadConfig()
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
@@ -187,6 +287,38 @@ async function submit() {
 .form-error {
   font-size: 13px;
   color: var(--accent-red);
+}
+
+.form-info {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.code-row {
+  display: flex;
+  gap: 8px;
+}
+
+.code-row .field-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.btn-code {
+  flex: 0 0 auto;
+  padding: 0 12px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-code:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .login-switch {

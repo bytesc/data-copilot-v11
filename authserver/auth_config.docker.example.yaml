@@ -75,3 +75,28 @@ register_window_seconds: 3600
 # client exhaust the quota for everyone. Leave false when the auth server is
 # exposed directly, so a client cannot spoof X-Forwarded-For to evade throttling.
 trust_proxy: true
+
+# Email verification for self-service registration. Lives entirely in authserver.
+# When enabled is false the service behaves EXACTLY as before: no code is
+# required and the blacklist is never consulted. In Docker the SMTP password file
+# is baked into the image like the service token; the container needs outbound
+# access to smtp_port.
+email_verification:
+  enabled: false              # master switch; false => identical to legacy behaviour
+  # Mail-send failure policy:
+  #   allow - fall back to disabled (registration proceeds without a code)
+  #   block - refuse registration while the mail service is unavailable
+  on_smtp_error: "allow"
+  smtp_host: "smtp.example.com"          # SMTP server; provided by your mail provider
+  smtp_port: 465                         # 465 (SSL) or 587 (STARTTLS)
+  smtp_encryption: "ssl"                 # ssl | starttls | none
+  smtp_username: "noreply@example.com"   # SMTP login (usually the sender mailbox)
+  smtp_from_address: "noreply@example.com"  # From address shown to recipients
+  smtp_from_name: "Data-Copilot"
+  smtp_password_file: "auth_smtp_password.txt"  # SMTP password / authorization code; .gitignore'd
+  code_ttl_seconds: 600        # verification code lifetime
+  code_length: 6               # number of digits
+  max_send_per_email: 5        # max codes per email within send_window_seconds
+  send_window_seconds: 3600
+  max_verify_attempts: 5       # wrong-code attempts before a re-send is required
+  unsubscribe_base_url: "<public base URL of the main backend, e.g. https://your.host>"

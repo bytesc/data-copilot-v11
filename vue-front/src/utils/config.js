@@ -10,6 +10,10 @@ export const configState = reactive({
   enable_edit: true,
   enable_auth: true,
   allow_guest: true,
+  // Email-registration verification capability, relayed from the authserver via
+  // the backend's /api/config. Drives whether the register form shows the code
+  // field. Default OFF so the pre-verification UI is used until told otherwise.
+  email_verification: { enabled: false, code_ttl_seconds: 600 },
   role: 'anonymous',
   is_admin: false,
   username: '',
@@ -52,6 +56,17 @@ function normalizeModels(models) {
     style_options: Array.isArray(m?.style_options) ? [...m.style_options] : [],
     supports_images: !!m?.supports_images,
   }))
+}
+
+function normalizeEmailVerification(value) {
+  if (!value || typeof value !== 'object') {
+    return { enabled: false, code_ttl_seconds: 600 }
+  }
+  const ttl = Number(value.code_ttl_seconds)
+  return {
+    enabled: value.enabled === true,
+    code_ttl_seconds: Number.isFinite(ttl) && ttl > 0 ? ttl : 600,
+  }
 }
 
 function normalizeSelection(selection) {
@@ -197,6 +212,7 @@ export async function loadConfig() {
         try {
           Object.assign(configState, cfg)
           configState.models = backendModels
+          configState.email_verification = normalizeEmailVerification(cfg.email_verification)
           applySelection(selection)
         } finally {
           _persistEnabled = true
@@ -222,6 +238,9 @@ export async function reloadConfig() {
 }
 
 export const enableEdit = () => configState.enable_edit
+
+export const emailVerificationEnabled = () =>
+  configState.email_verification?.enabled === true
 
 function currentModelConfig() {
   return findModel(configState.models, configState.current_model)

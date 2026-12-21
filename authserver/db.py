@@ -113,6 +113,32 @@ admin_audit = Table(
     Column("created_at", DateTime, comment="时间"),
 )
 
+# Email verification codes for self-service registration. Only the sha256 of the
+# code is stored. A row with ``bypass`` set means the SMTP send failed while the
+# ``on_smtp_error: allow`` policy was in effect: registration may then proceed
+# without a code until the row expires (the "fall back to disabled" behaviour).
+email_verification = Table(
+    "email_verification", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True, comment="自增ID"),
+    Column("email", String(255), nullable=False, index=True, comment="目标邮箱"),
+    Column("purpose", String(16), nullable=False, default="register", comment="用途"),
+    Column("code_hash", CHAR(64), nullable=False, comment="sha256(验证码)"),
+    Column("expires_at", DateTime, nullable=False, comment="过期时间"),
+    Column("attempts", Integer, nullable=False, default=0, comment="错误尝试次数"),
+    Column("consumed", TINYINT, nullable=False, default=0, comment="是否已核销"),
+    Column("bypass", TINYINT, nullable=False, default=0, comment="发信失败回退标记"),
+    Column("created_at", DateTime, comment="创建时间"),
+)
+
+# Emails that must not receive verification mail (self-service unsubscribe or an
+# administrator block). Registration and code sending refuse blacklisted rows.
+email_blacklist = Table(
+    "email_blacklist", metadata,
+    Column("email", String(255), primary_key=True, comment="被屏蔽邮箱"),
+    Column("reason", String(64), comment="原因(unsubscribe/admin)"),
+    Column("created_at", DateTime, comment="加入时间"),
+)
+
 
 def create_tables():
     metadata.create_all(engine)

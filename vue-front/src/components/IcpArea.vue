@@ -22,7 +22,8 @@
           target="_blank"
           rel="noopener noreferrer"
         >Powered by <strong>Data-Copilot</strong></a>
-        <span class="context-info-hint">· AI-generated content for reference only</span>
+        <span class="context-info-hint hint-full">· AI-generated content for reference only</span>
+        <span class="context-info-hint hint-short">· AI-generated</span>
       </div>
       <div class="icp-right">
         <a

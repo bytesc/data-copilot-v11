@@ -210,10 +210,20 @@ export async function login(identifier, password) {
   return data
 }
 
-export async function register(username, email, password) {
-  const data = await authPost('/register', { username, email, password })
+export async function register(username, email, password, emailCode = '') {
+  const payload = { username, email, password }
+  if (emailCode) payload.email_code = emailCode
+  const data = await authPost('/register', payload)
   setSession(data)
   return data
+}
+
+// Request a registration verification code. Returns the authserver payload
+// ``{sent, verification_required, expires_in}``; when the mail service is down
+// and the deployment falls back to disabled, ``verification_required`` is false
+// and registration proceeds without a code.
+export async function sendEmailCode(email) {
+  return authPost('/email/verification-code', { email })
 }
 
 let _refreshPromise = null

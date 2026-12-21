@@ -42,6 +42,7 @@ from utils.auth import (
     auth_base_url,
     auth_enabled,
     auth_timeout,
+    email_verification_status,
     is_edit_path,
     is_login_gated_path,
     require_viewer,
@@ -726,6 +727,10 @@ async def get_config(request: Request):
     # miss cannot block the event loop.
     principal = await run_in_threadpool(resolve_principal, request, True)
     is_admin = bool(principal and principal.is_admin)
+    # Email-verification capability comes from the authserver (single source of
+    # truth): the backend fetches it over HTTP and relays it so the SPA knows
+    # whether to render the registration verification-code UI. Fail-safe OFF.
+    email_verification = await run_in_threadpool(email_verification_status)
     if auth_enabled():
         effective_edit = _ENABLE_EDIT and is_admin
         role = principal.role if principal else "anonymous"
@@ -741,6 +746,7 @@ async def get_config(request: Request):
         "enable_edit": effective_edit,
         "enable_auth": auth_enabled(),
         "allow_guest": allow_guest(),
+        "email_verification": email_verification,
         "role": role,
         "is_admin": is_admin,
         "username": principal.username if principal else "",

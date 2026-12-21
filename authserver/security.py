@@ -3,6 +3,7 @@ JWT signing/verification and JWKS publication.
 """
 
 import hashlib
+import hmac
 import os
 import secrets
 import time
@@ -80,6 +81,11 @@ ensure_keypair(config["jwt"]["private_key_path"], config["jwt"]["public_key_path
 _PRIVATE_KEY = _load_key(config["jwt"]["private_key_path"], private=True)
 _PUBLIC_KEY = _load_key(config["jwt"]["public_key_path"], private=False)
 
+# Raw private-key bytes, used as the HMAC key for unsubscribe links so they stay
+# stable (and unguessable) across restarts without adding another secret file.
+with open(config["jwt"]["private_key_path"], "rb") as _handle:
+    _PRIVATE_PEM = _handle.read()
+
 _PUBLIC_PEM = _PUBLIC_KEY.public_bytes(
     encoding=serialization.Encoding.PEM,
     format=serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -151,6 +157,30 @@ def create_refresh_token():
 
 def hash_refresh_token(raw):
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def hash_email_code(code):
+    """sha256 of a numeric email verification code, for storage."""
+    return hashlib.sha256((code or "").encode("utf-8")).hexdigest()
+
+
+def generate_numeric_code(length):
+    """A cryptographically random numeric code of ``length`` digits."""
+    length = max(1, int(length))
+    return "".join(secrets.choice("0123456789") for _ in range(length))
+
+
+def sign_unsubscribe_token(email):
+    """Stable HMAC-SHA256 token over an email, keyed by the private signing key."""
+    return hmac.new(
+        _PRIVATE_PEM, email.strip().lower().encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+
+def verify_unsubscribe_token(email, token):
+    if not token:
+        return False
+    return hmac.compare_digest(sign_unsubscribe_token(email), token)
 
 
 def refresh_expiry():

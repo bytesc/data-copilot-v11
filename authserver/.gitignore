@@ -1,8 +1,10 @@
 # authserver: sensitive material lives outside version control.
 #   keys/              - RS256 signing key pair (private key must never be committed)
 #   auth_service_token.txt - shared service credential between backend and authserver
+#   auth_smtp_password.txt - SMTP password / authorization code for email verification
 keys/*.pem
 auth_service_token.txt
+auth_smtp_password.txt
 
 # Local service config with real credentials (auth DB DSN, etc.);
 # use auth_config.example.yaml as template.

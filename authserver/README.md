@@ -19,12 +19,14 @@ authserver/
 ├── auth_config.py       # 配置加载与校验
 ├── db.py                # auth 库引擎与表结构
 ├── security.py          # 密钥、口令哈希、JWT 签发/校验、JWKS
+├── mailer.py            # 邮箱验证邮件的 SMTP 发送（标准库 smtplib）
 ├── auth_config.example.yaml  # 配置模板（占位符；可提交）
 ├── auth_config.docker.example.yaml  # Docker 场景的配置参考
 ├── auth_config.yaml     # 本地真实配置（含 auth 库 DSN；已 .gitignore，勿提交）
 ├── requirements.txt
 ├── keys/                # RS256 密钥对（首次启动自动生成；.gitignore）
 ├── auth_service_token.txt  # 与主后端共享的内部凭证（.gitignore）
+├── auth_smtp_password.txt  # 邮箱验证用的 SMTP 密码/授权码（.gitignore）
 └── README.md
 ```
 
@@ -41,7 +43,7 @@ python server.py            # 监听 auth_config.yaml 的 server.host/port
 首次启动会自动：
 1. 生成 RS256 密钥对到 `keys/`（若不存在）；
 2. **若 `auth_mysql` 指向的库不存在则创建它**（`CREATE DATABASE IF NOT EXISTS ... utf8mb4`；若账号无建库权限则需先手动建库）；
-3. 在库中创建 `auth_user` / `refresh_token` / `admin_audit` 表；
+3. 在库中创建 `auth_user` / `refresh_token` / `admin_audit` / `email_verification` / `email_blacklist` 表；
 4. 若库中没有任何 admin，按 `bootstrap_admin` 种子创建一个（**首登强制改密**）。
 
 ## 配置 `auth_config.yaml`
@@ -55,11 +57,26 @@ python server.py            # 监听 auth_config.yaml 的 server.host/port
 - `register_max_requests` / `register_window_seconds`：按**客户端 IP** 的注册限流。
 - `trust_proxy`：当 authserver **只**经可信反向代理链（`front.py` / Docker nginx → 主后端的 `/auth/*` 透明反代）访问时设为 `true`，注册限流改用代理在 `X-Forwarded-For` **追加的真实客户端地址**（右端项）；否则所有客户端共用代理 IP 的同一份额度（`false` 时改用 `request.client.host`，即直连方 IP）。直连暴露时保持 `false`，避免伪造该头绕过限流。
 
+### 邮箱注册验证 `email_verification`
+
+业务完全在本服务闭环：发码、校验、退订、黑名单都在 authserver 内，主后端与前端无需改动（新增端点仍走 `/auth/*` 通配反代）。
+
+- `enabled`：**总开关**。为 `false` 时服务行为与旧版**完全一致**（注册不需要验证码、也不查黑名单）；为 `true` 时注册需要邮箱验证码。
+- `on_smtp_error`：**发信失败策略**。`allow` = 回退到关闭（该邮箱本次免验证即可注册）；`block` = 发信失败时拒绝注册并返回 `502`。
+- `smtp_host` / `smtp_port` / `smtp_encryption`（`ssl`|`starttls`|`none`）/ `smtp_username` / `smtp_from_address` / `smtp_from_name`：SMTP 服务信息，由你的邮件服务商提供。
+- `smtp_password_file`：**SMTP 密码/授权码**，与 service token 一样从 txt 文件读取（默认 `auth_smtp_password.txt`，已 `.gitignore`）；**不要**写进 YAML。
+- `code_ttl_seconds` / `code_length` / `max_send_per_email` / `send_window_seconds` / `max_verify_attempts`：验证码有效期、位数、每邮箱发送上限与错误尝试上限。
+- `unsubscribe_base_url`：邮件里**退订链接**的公开基址（即主后端对外的 `/auth/*` 入口，例如 `https://your.host`）。
+
+注册流程：`POST /auth/email/verification-code` 取码（**限流**：每邮箱 + 每 IP）→ 邮件含验证码与退订链接 → `POST /auth/register` 携带 `email_code` 完成注册。退订点 `GET /auth/email/unsubscribe` 即把该邮箱加入黑名单。
+
 ## 端点
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |------|------|------|------|
-| POST | `/auth/register` | 自助注册（role=user，注册即登录） | 无 |
+| POST | `/auth/register` | 自助注册（role=user，注册即登录；开启邮箱验证时需 `email_code`） | 无 |
+| POST | `/auth/email/verification-code` | 发送注册验证码（仅在 `email_verification.enabled` 时存在） | 无 |
+| GET | `/auth/email/unsubscribe` | 退订（把邮箱加入黑名单） | 无（签名链接） |
 | POST | `/auth/login` | 登录 | 无 |
 | POST | `/auth/refresh` | 刷新（轮换） | 无 |
 | POST | `/auth/logout` | 登出（吊销 refresh） | 无 |
@@ -74,10 +91,13 @@ python server.py            # 监听 auth_config.yaml 的 server.host/port
 | DELETE | `/auth/internal/users/{uid}` | 删用户 | 同上 |
 | POST | `/auth/internal/users/{uid}/password` | 重置口令 | 同上 |
 | POST | `/auth/internal/users/{uid}/status` | 启停 | 同上 |
+| GET | `/auth/internal/email-blacklist` | 列邮箱黑名单 | service token 或 admin JWT |
+| POST | `/auth/internal/email-blacklist` | 加邮箱黑名单（body: `{email, reason?}`） | 同上 |
+| DELETE | `/auth/internal/email-blacklist/{email}` | 移除邮箱黑名单 | 同上 |
 | GET | `/health` | 健康检查 | 无 |
 
 ## 安全说明
 
-- `keys/*.pem`、`auth_service_token.txt` 与 `auth_config.yaml` 已被 `.gitignore` 忽略，**不要提交**。
+- `keys/*.pem`、`auth_service_token.txt`、`auth_smtp_password.txt` 与 `auth_config.yaml` 已被 `.gitignore` 忽略，**不要提交**。
 - 生产环境应在 authserver 前终止 TLS；当前方案按内网 HTTP 部署。
 - 敏感字段（邮箱 / 口令哈希）**不进 JWT**；JWT 只承载 uid/username/role/token_version。

@@ -10,6 +10,7 @@ data (username / email / password hash) only, and exposes:
 import hmac
 import json
 import os
+import re
 import sys
 import threading
 import uuid
@@ -19,19 +20,29 @@ from contextlib import asynccontextmanager
 # of whether this file is run directly or launched as ``uvicorn server:app``,
 # and so they never clash with the main project's ``config`` package.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
+from urllib.parse import quote
 
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import delete, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
+import mailer
 import security
 from auth_config import config
-from db import admin_audit, auth_user, create_tables, engine, refresh_token
+from db import (
+    admin_audit,
+    auth_user,
+    create_tables,
+    email_blacklist,
+    email_verification,
+    engine,
+    refresh_token,
+)
 
 VALID_ROLES = {"user", "admin"}
 VALID_STATUSES = {"active", "disabled"}
@@ -194,6 +205,103 @@ def _client_ip(request):
 
 
 # --------------------------------------------------------------------------
+# Email verification helpers
+# --------------------------------------------------------------------------
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _email_cfg():
+    return config.get("email_verification") or {}
+
+
+def _valid_email(email):
+    return bool(email) and bool(_EMAIL_RE.match(email))
+
+
+def _is_blacklisted(conn, email):
+    row = conn.execute(
+        select(email_blacklist.c.email).where(email_blacklist.c.email == email)
+    ).fetchone()
+    return row is not None
+
+
+def _add_blacklist(conn, email, reason):
+    """Insert ``email`` into the blacklist; idempotent (an existing row is kept)."""
+    if _is_blacklisted(conn, email):
+        return
+    try:
+        conn.execute(
+            insert(email_blacklist).values(
+                email=email, reason=reason, created_at=_utcnow()
+            )
+        )
+    except IntegrityError:
+        # Lost a concurrent insert race; the row already exists.
+        pass
+
+
+def _unsubscribe_url(email):
+    base = (_email_cfg().get("unsubscribe_base_url") or "").rstrip("/")
+    token = security.sign_unsubscribe_token(email)
+    return f"{base}/auth/email/unsubscribe?email={quote(email)}&token={token}"
+
+
+def _enforce_email_verification(email, code):
+    """Consume a valid registration code for ``email`` or raise HTTP 4xx.
+
+    A row carrying ``bypass`` (the ``on_smtp_error: allow`` fallback) authorizes
+    registration without a code until it expires. A wrong code increments the
+    row's attempt counter; exceeding ``max_verify_attempts`` forces a re-send.
+    """
+    max_attempts = int(_email_cfg().get("max_verify_attempts", 5))
+    with engine.connect() as conn:
+        if _is_blacklisted(conn, email):
+            raise HTTPException(status_code=403, detail="This email address is unsubscribed")
+        row = conn.execute(
+            select(email_verification)
+            .where(
+                email_verification.c.email == email,
+                email_verification.c.purpose == "register",
+                email_verification.c.consumed == 0,
+                email_verification.c.expires_at >= _utcnow(),
+            )
+            .order_by(email_verification.c.id.desc())
+        ).fetchone()
+        if row is None:
+            raise HTTPException(
+                status_code=400, detail="Request an email verification code first"
+            )
+        if int(row.bypass or 0) == 1:
+            conn.execute(
+                update(email_verification)
+                .where(email_verification.c.id == row.id)
+                .values(consumed=1)
+            )
+            conn.commit()
+            return
+        if int(row.attempts or 0) >= max_attempts:
+            raise HTTPException(
+                status_code=400, detail="Too many incorrect codes; request a new one"
+            )
+        if security.hash_email_code((code or "").strip()) == row.code_hash:
+            conn.execute(
+                update(email_verification)
+                .where(email_verification.c.id == row.id)
+                .values(consumed=1)
+            )
+            conn.commit()
+            return
+        conn.execute(
+            update(email_verification)
+            .where(email_verification.c.id == row.id)
+            .values(attempts=email_verification.c.attempts + 1)
+        )
+        conn.commit()
+    raise HTTPException(status_code=400, detail="Incorrect verification code")
+
+
+# --------------------------------------------------------------------------
 # Login throttle (in-memory; single-process service)
 # --------------------------------------------------------------------------
 
@@ -310,6 +418,49 @@ def _register_throttle(client_ip):
 
 
 # --------------------------------------------------------------------------
+# Reusable fixed-window throttle (email verification sends)
+# --------------------------------------------------------------------------
+
+class _SlidingThrottle:
+    """Fixed-window counter keyed by an arbitrary string (single-process).
+
+    Counts how many times each key may ``hit`` within a window and hard-caps the
+    number of tracked keys, so cycling keys cannot grow the map without bound.
+    """
+
+    def __init__(self, max_entries=10000):
+        self._lock = threading.Lock()
+        self._hits = {}
+        self._max_entries = max_entries
+
+    def _sweep(self, now, window):
+        for key in [k for k, (_, start) in self._hits.items() if now - start > window]:
+            self._hits.pop(key, None)
+
+    def _evict_oldest(self):
+        while len(self._hits) >= self._max_entries:
+            oldest = min(self._hits, key=lambda k: self._hits[k][1])
+            self._hits.pop(oldest, None)
+
+    def hit(self, key, limit, window, detail):
+        if limit <= 0:
+            return
+        now = datetime.now(timezone.utc).timestamp()
+        with self._lock:
+            self._sweep(now, window)
+            self._evict_oldest()
+            count, start = self._hits.get(key, (0, now))
+            if count >= limit:
+                raise HTTPException(status_code=429, detail=detail)
+            self._hits[key] = (count + 1, start)
+
+
+# Separate maps so a burst against one email cannot exhaust another's quota.
+_email_send_email_throttle = _SlidingThrottle()
+_email_send_ip_throttle = _SlidingThrottle()
+
+
+# --------------------------------------------------------------------------
 # Request models
 # --------------------------------------------------------------------------
 
@@ -317,6 +468,11 @@ class RegisterInput(BaseModel):
     username: str
     email: str
     password: str
+    email_code: str = ""
+
+
+class SendCodeInput(BaseModel):
+    email: str
 
 
 class LoginInput(BaseModel):
@@ -353,6 +509,11 @@ class StatusInput(BaseModel):
 class ChangePasswordInput(BaseModel):
     old_password: str
     new_password: str
+
+
+class BlacklistInput(BaseModel):
+    email: str
+    reason: str = ""
 
 
 # --------------------------------------------------------------------------
@@ -478,6 +639,10 @@ def register(payload: RegisterInput, request: Request):
     if not username or not email:
         raise HTTPException(status_code=400, detail="username and email are required")
     _validate_password(payload.password)
+    # Only when the feature is switched on does registration require (and
+    # consume) an email verification code; otherwise behaviour is unchanged.
+    if _email_cfg().get("enabled"):
+        _enforce_email_verification(email, payload.email_code)
     try:
         with engine.connect() as conn:
             if _get_user(conn, username=username) is not None:
@@ -506,6 +671,119 @@ def register(payload: RegisterInput, request: Request):
         # Lost the check-then-insert race against a concurrent registration for
         # the same username/email; report the same 409 the pre-checks give.
         raise HTTPException(status_code=409, detail="Username or email already taken")
+
+
+@app.post("/auth/email/verification-code")
+def send_verification_code(payload: SendCodeInput, request: Request):
+    """Send a registration verification code to an email address.
+
+    Only active when ``email_verification.enabled`` is true; otherwise the route
+    reports 404 and registration behaves exactly as before.
+    """
+    cfg = _email_cfg()
+    if not cfg.get("enabled"):
+        raise HTTPException(status_code=404, detail="Email verification is disabled")
+    client_ip = _client_ip(request)
+    email = (payload.email or "").strip()
+    if not _valid_email(email):
+        raise HTTPException(status_code=400, detail="A valid email is required")
+    limit = int(cfg.get("max_send_per_email", 5))
+    window = int(cfg.get("send_window_seconds", 3600))
+    _email_send_email_throttle.hit(
+        f"email:{email}", limit, window,
+        "Too many verification codes requested for this email; try again later",
+    )
+    _email_send_ip_throttle.hit(
+        f"ip:{client_ip}", max(limit, 1) * 10, window,
+        "Too many verification requests from this client; try again later",
+    )
+    with engine.connect() as conn:
+        if _is_blacklisted(conn, email):
+            raise HTTPException(status_code=403, detail="This email address is unsubscribed")
+        if _get_user(conn, email=email) is not None:
+            raise HTTPException(status_code=409, detail="Email already registered")
+    code = security.generate_numeric_code(int(cfg.get("code_length", 6)))
+    ttl = int(cfg.get("code_ttl_seconds", 600))
+    bypass = 0
+    try:
+        mailer.send_verification_code(email, code, _unsubscribe_url(email), ttl)
+    except Exception as exc:
+        print(f"[WARNING] verification email to {email!r} failed: {exc}", flush=True)
+        if cfg.get("on_smtp_error") == "block":
+            raise HTTPException(
+                status_code=502,
+                detail="Mail service unavailable; registration is temporarily disabled",
+            )
+        # on_smtp_error == "allow": fall back to disabled for this address.
+        bypass = 1
+    with engine.connect() as conn:
+        # Supersede any earlier unconsumed code for this address.
+        conn.execute(
+            update(email_verification)
+            .where(
+                email_verification.c.email == email,
+                email_verification.c.purpose == "register",
+                email_verification.c.consumed == 0,
+            )
+            .values(consumed=1)
+        )
+        conn.execute(
+            insert(email_verification).values(
+                email=email,
+                purpose="register",
+                code_hash=security.hash_email_code(code),
+                expires_at=_utcnow() + timedelta(seconds=ttl),
+                attempts=0,
+                consumed=0,
+                bypass=bypass,
+                created_at=_utcnow(),
+            )
+        )
+        conn.commit()
+    return {
+        "sent": bypass == 0,
+        "verification_required": bypass == 0,
+        "expires_in": ttl,
+    }
+
+
+@app.get("/auth/email/unsubscribe")
+def unsubscribe(email: str = Query(""), token: str = Query("")):
+    """One-click unsubscribe: add the address to the blacklist."""
+    if not _email_cfg().get("enabled"):
+        raise HTTPException(status_code=404, detail="Email verification is disabled")
+    address = (email or "").strip()
+    if not address or not security.verify_unsubscribe_token(address, token):
+        raise HTTPException(status_code=400, detail="Invalid unsubscribe link")
+    with engine.connect() as conn:
+        _add_blacklist(conn, address, "unsubscribe")
+        conn.commit()
+    return HTMLResponse(
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<title>已退订</title></head>"
+        "<body style='font-family:sans-serif;padding:2rem'>"
+        "<h2>已退订</h2>"
+        "<p>该邮箱已加入退订名单，将不再收到验证邮件。</p>"
+        "</body></html>"
+    )
+
+
+@app.get("/auth/email/status")
+def email_status():
+    """Capability discovery for the SPA (served on via the main backend).
+
+    Exposes ONLY whether email verification is enabled and the code lifetime;
+    never any SMTP host/credential. Always 200 so callers read a plain boolean.
+    The main backend relays this into ``/api/config`` so the frontend knows
+    whether to render the verification-code UI.
+    """
+    cfg = _email_cfg()
+    return {
+        "email_verification": {
+            "enabled": bool(cfg.get("enabled")),
+            "code_ttl_seconds": int(cfg.get("code_ttl_seconds", 600)),
+        }
+    }
 
 
 @app.post("/auth/login")
@@ -849,6 +1127,67 @@ def internal_set_status(uid: str, payload: StatusInput, _cred=Depends(require_in
         conn.commit()
         row = _get_user(conn, uid=uid)
     return {"user": _public_user(row)}
+
+
+# ---- Internal: email blacklist management (service token or admin JWT) ----
+
+@app.get("/auth/internal/email-blacklist")
+def internal_list_blacklist(
+    query: str = Query(""),
+    limit: int = Query(200),
+    _cred=Depends(require_internal),
+):
+    effective_limit = max(0, limit or 0)
+    if effective_limit == 0:
+        return {"emails": []}
+    stmt = select(email_blacklist)
+    needle = (query or "").strip().lower()
+    if needle:
+        escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        stmt = stmt.where(
+            func.lower(email_blacklist.c.email).like(f"%{escaped}%", escape="\\")
+        )
+    stmt = stmt.order_by(email_blacklist.c.created_at.desc()).limit(effective_limit)
+    with engine.connect() as conn:
+        rows = conn.execute(stmt).fetchall()
+    return {
+        "emails": [
+            {"email": r.email, "reason": r.reason, "created_at": _iso(r.created_at)}
+            for r in rows
+        ]
+    }
+
+
+@app.post("/auth/internal/email-blacklist")
+def internal_add_blacklist(payload: BlacklistInput, _cred=Depends(require_internal)):
+    email = (payload.email or "").strip()
+    if not _valid_email(email):
+        raise HTTPException(status_code=400, detail="A valid email is required")
+    reason = (payload.reason or "").strip() or "admin"
+    with engine.connect() as conn:
+        _add_blacklist(conn, email, reason)
+        _audit(conn, _cred.get("actor"), "blacklist_add", None, {"email": email})
+        conn.commit()
+        row = conn.execute(
+            select(email_blacklist).where(email_blacklist.c.email == email)
+        ).fetchone()
+    return {
+        "email": email,
+        "reason": row.reason if row is not None else reason,
+        "created_at": _iso(row.created_at) if row is not None else None,
+    }
+
+
+@app.delete("/auth/internal/email-blacklist/{email}")
+def internal_delete_blacklist(email: str, _cred=Depends(require_internal)):
+    address = (email or "").strip()
+    with engine.connect() as conn:
+        result = conn.execute(
+            delete(email_blacklist).where(email_blacklist.c.email == address)
+        )
+        _audit(conn, _cred.get("actor"), "blacklist_remove", None, {"email": address})
+        conn.commit()
+    return {"removed": bool(result.rowcount), "email": address}
 
 
 if __name__ == "__main__":
