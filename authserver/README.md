@@ -70,6 +70,14 @@ python server.py            # 监听 auth_config.yaml 的 server.host/port
 
 注册流程：`POST /auth/email/verification-code` 取码（**限流**：每邮箱 + 每 IP）→ 邮件含验证码与退订链接 → `POST /auth/register` 携带 `email_code` 完成注册。退订点 `GET /auth/email/unsubscribe` 即把该邮箱加入黑名单。
 
+**邮件内容（主题/正文）**：定义在 `mailer.py` **文件顶部**的三个常量，中英双语、英文在前：
+
+- `SUBJECT`：邮件主题；
+- `TEXT_BODY`：纯文本版正文；
+- `HTML_BODY`：HTML 版正文（与纯文本组成 multipart/alternative）。
+
+占位符 `{code}`（验证码）、`{minutes}`（有效期分钟）、`{unsubscribe_url}`（退订链接）由发送逻辑自动填充。**改文案只动这三个常量**（无模板文件、无 YAML 项），改完**重启 authserver** 生效。`{unsubscribe_url}` 的域名前缀来自配置项 `unsubscribe_base_url`。
+
 ## 端点
 
 | 方法 | 路径 | 说明 | 鉴权 |

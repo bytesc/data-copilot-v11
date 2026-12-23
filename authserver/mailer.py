@@ -15,6 +15,50 @@ from email.utils import formataddr
 from auth_config import config
 
 
+# --------------------------------------------------------------------------
+# Email content (bilingual, English first). Edit here to change the wording.
+# Placeholders: {code} (verification code), {minutes} (validity in minutes),
+# {unsubscribe_url} (one-click unsubscribe link). SUBJECT/TEXT_BODY/HTML_BODY
+# are the only content definitions; the send path below just fills them in.
+# --------------------------------------------------------------------------
+
+SUBJECT = "[Data-Copilot] Verification code / 邮箱验证码"
+
+TEXT_BODY = (
+    "Your Data-Copilot verification code is: {code}\n"
+    "\n"
+    "This code is valid for {minutes} minutes. Do not share it with anyone.\n"
+    "If you did not request this, please ignore this email.\n"
+    "No longer wish to receive these emails? Unsubscribe: {unsubscribe_url}\n"
+    "\n"
+    "---\n"
+    "\n"
+    "您的 Data-Copilot 邮箱验证码是：{code}\n"
+    "\n"
+    "该验证码 {minutes} 分钟内有效，请勿泄露给他人。\n"
+    "若非本人操作，请忽略本邮件。\n"
+    "不想再收到此类邮件？点击退订：{unsubscribe_url}\n"
+)
+
+HTML_BODY = (
+    '<div style="font-family:sans-serif;font-size:14px;color:#222">'
+    "<p>Your Data-Copilot verification code is:</p>"
+    '<p style="font-size:28px;font-weight:bold;letter-spacing:4px">{code}</p>'
+    "<p>This code is valid for {minutes} minutes. Do not share it with anyone.</p>"
+    "<p>If you did not request this, please ignore this email.</p>"
+    '<p style="color:#888">No longer wish to receive these emails? '
+    '<a href="{unsubscribe_url}">Unsubscribe</a></p>'
+    '<hr style="border:none;border-top:1px solid #ddd;margin:16px 0">'
+    "<p>您的 Data-Copilot 邮箱验证码是：</p>"
+    '<p style="font-size:28px;font-weight:bold;letter-spacing:4px">{code}</p>'
+    "<p>该验证码 {minutes} 分钟内有效，请勿泄露给他人。</p>"
+    "<p>若非本人操作，请忽略本邮件。</p>"
+    '<p style="color:#888">不想再收到此类邮件？'
+    '<a href="{unsubscribe_url}">点击退订</a></p>'
+    "</div>"
+)
+
+
 def _cfg():
     return config.get("email_verification") or {}
 
@@ -54,27 +98,17 @@ def _message(to_email, code, unsubscribe_url, ttl_seconds):
     from_addr = cfg["smtp_from_address"]
     minutes = max(1, int(ttl_seconds) // 60)
 
-    text = (
-        f"您的邮箱验证码是：{code}\n\n"
-        f"该验证码 {minutes} 分钟内有效，请勿泄露给他人。\n\n"
-        "若非本人操作，请忽略本邮件。\n"
-        f"不想再收到此类邮件？点击退订：{unsubscribe_url}\n"
+    text = TEXT_BODY.format(
+        code=code, minutes=minutes, unsubscribe_url=unsubscribe_url
     )
-    html = (
-        '<div style="font-family:sans-serif;font-size:14px;color:#222">'
-        "<p>您的邮箱验证码是：</p>"
-        f'<p style="font-size:28px;font-weight:bold;letter-spacing:4px">{code}</p>'
-        f"<p>该验证码 {minutes} 分钟内有效，请勿泄露给他人。</p>"
-        "<p>若非本人操作，请忽略本邮件。</p>"
-        '<p style="color:#888">不想再收到此类邮件？'
-        f'<a href="{unsubscribe_url}">点击退订</a></p>'
-        "</div>"
+    html = HTML_BODY.format(
+        code=code, minutes=minutes, unsubscribe_url=unsubscribe_url
     )
 
     message = EmailMessage()
     message["From"] = formataddr((from_name, from_addr))
     message["To"] = to_email
-    message["Subject"] = "【Data-Copilot】邮箱验证码"
+    message["Subject"] = SUBJECT
     message.set_content(text)
     message.add_alternative(html, subtype="html")
     return message
