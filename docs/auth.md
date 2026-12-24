@@ -153,7 +153,7 @@ flowchart LR
   `user_profile`；按 uid 在应用层合并返回。
 
 **邮箱注册验证（可选，`email_verification.enabled=true`）**
-1. 前端经主后端 `POST /auth/email/verification-code {email}` 取码（authserver 校验黑名单/未注册、双限流、发信、落哈希）。
+1. 前端经主后端 `POST /auth/email/verification-code {email,username}` 取码（authserver 校验黑名单/未注册、双限流、发信、落哈希；`username` 可选，用于邮件问候语）。
 2. 用户点邮件里的退订链接 `GET /auth/email/unsubscribe`（`unsubscribe_base_url` 指向主后端入口）→ 邮箱入黑名单。
 3. 前端 `POST /auth/register {username,email,password,email_code}`；authserver 核销验证码后建号（`bypass` 回退记录可免码）。
 4. 前端是否渲染验证码输入：启动时 `GET /api/config` 返回 `email_verification`（后端从 authserver `GET /auth/email/status` 取，60s 缓存，失败按关闭）。

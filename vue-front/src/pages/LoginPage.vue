@@ -142,7 +142,7 @@ async function requestCode() {
   }
   codeSending.value = true
   try {
-    const res = await sendEmailCode(addr)
+    const res = await sendEmailCode(addr, username.value.trim())
     if (res && res.verification_required === false) {
       codeWaived.value = true
       info.value = 'Email verification is temporarily unavailable; you can sign up without a code.'

@@ -76,7 +76,7 @@ python server.py            # 监听 auth_config.yaml 的 server.host/port
 - `TEXT_BODY`：纯文本版正文；
 - `HTML_BODY`：HTML 版正文（与纯文本组成 multipart/alternative）。
 
-占位符 `{code}`（验证码）、`{minutes}`（有效期分钟）、`{unsubscribe_url}`（退订链接）由发送逻辑自动填充。**改文案只动这三个常量**（无模板文件、无 YAML 项），改完**重启 authserver** 生效。`{unsubscribe_url}` 的域名前缀来自配置项 `unsubscribe_base_url`。
+占位符 `{greeting}`（可选的问候语，填了 `username` 时为 `Hi <用户名>,`，否则为空）、`{code}`（验证码）、`{minutes}`（有效期分钟）、`{unsubscribe_url}`（退订链接）由发送逻辑自动填充。**改文案只动这三个常量**（无模板文件、无 YAML 项），改完**重启 authserver** 生效。`{unsubscribe_url}` 的域名前缀来自配置项 `unsubscribe_base_url`。取码请求 `POST /auth/email/verification-code` 可带可选字段 `username`（前端取注册时填的用户名），用于在邮件里问候收件人。
 
 ## 端点
 

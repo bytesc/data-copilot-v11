@@ -473,6 +473,8 @@ class RegisterInput(BaseModel):
 
 class SendCodeInput(BaseModel):
     email: str
+    # Optional: when supplied the verification mail greets the user by name.
+    username: str = ""
 
 
 class LoginInput(BaseModel):
@@ -704,9 +706,12 @@ def send_verification_code(payload: SendCodeInput, request: Request):
             raise HTTPException(status_code=409, detail="Email already registered")
     code = security.generate_numeric_code(int(cfg.get("code_length", 6)))
     ttl = int(cfg.get("code_ttl_seconds", 600))
+    username = (payload.username or "").strip()
     bypass = 0
     try:
-        mailer.send_verification_code(email, code, _unsubscribe_url(email), ttl)
+        mailer.send_verification_code(
+            email, code, _unsubscribe_url(email), ttl, username
+        )
     except Exception as exc:
         print(f"[WARNING] verification email to {email!r} failed: {exc}", flush=True)
         if cfg.get("on_smtp_error") == "block":

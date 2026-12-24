@@ -6,6 +6,7 @@ file named by ``email_verification.smtp_password_file`` (like the shared service
 token), so the secret never lives in YAML or version control.
 """
 
+import html
 import os
 import smtplib
 import ssl
@@ -17,14 +18,17 @@ from auth_config import config
 
 # --------------------------------------------------------------------------
 # Email content (bilingual, English first). Edit here to change the wording.
-# Placeholders: {code} (verification code), {minutes} (validity in minutes),
-# {unsubscribe_url} (one-click unsubscribe link). SUBJECT/TEXT_BODY/HTML_BODY
-# are the only content definitions; the send path below just fills them in.
+# Placeholders: {greeting} (optional "Hi <username>," line, empty when the
+# username is unknown), {code} (verification code), {minutes} (validity in
+# minutes), {unsubscribe_url} (one-click unsubscribe link). SUBJECT/TEXT_BODY/
+# HTML_BODY are the only content definitions; the send path below just fills
+# them in.
 # --------------------------------------------------------------------------
 
 SUBJECT = "[Data-Copilot] Verification code / 邮箱验证码"
 
 TEXT_BODY = (
+    "{greeting}"
     "Your Data-Copilot verification code is: {code}\n"
     "\n"
     "This code is valid for {minutes} minutes. Do not share it with anyone.\n"
@@ -42,6 +46,7 @@ TEXT_BODY = (
 
 HTML_BODY = (
     '<div style="font-family:sans-serif;font-size:14px;color:#222">'
+    "{greeting}"
     "<p>Your Data-Copilot verification code is:</p>"
     '<p style="font-size:28px;font-weight:bold;letter-spacing:4px">{code}</p>'
     "<p>This code is valid for {minutes} minutes. Do not share it with anyone.</p>"
@@ -92,17 +97,37 @@ def _open_connection(cfg):
     return server
 
 
-def _message(to_email, code, unsubscribe_url, ttl_seconds):
+def _greetings(username):
+    """Return the ``{greeting}`` substitution for both bodies.
+
+    The greeting is optional: when the username is unknown (empty/blank) it
+    resolves to an empty string so the mail is identical to the pre-greeting
+    wording. The value is escaped for the HTML body.
+    """
+    name = (username or "").strip()
+    if not name:
+        return {"text": "", "html": ""}
+    escaped = html.escape(name)
+    return {
+        "text": f"Hi {name},\n\n",
+        "html": f"<p>Hi {escaped},</p>",
+    }
+
+
+def _message(to_email, code, unsubscribe_url, ttl_seconds, username=""):
     cfg = _cfg()
     from_name = cfg.get("smtp_from_name") or "Data-Copilot"
     from_addr = cfg["smtp_from_address"]
     minutes = max(1, int(ttl_seconds) // 60)
+    greeting = _greetings(username)
 
     text = TEXT_BODY.format(
-        code=code, minutes=minutes, unsubscribe_url=unsubscribe_url
+        greeting=greeting["text"], code=code, minutes=minutes,
+        unsubscribe_url=unsubscribe_url,
     )
-    html = HTML_BODY.format(
-        code=code, minutes=minutes, unsubscribe_url=unsubscribe_url
+    html_body = HTML_BODY.format(
+        greeting=greeting["html"], code=code, minutes=minutes,
+        unsubscribe_url=unsubscribe_url,
     )
 
     message = EmailMessage()
@@ -110,19 +135,19 @@ def _message(to_email, code, unsubscribe_url, ttl_seconds):
     message["To"] = to_email
     message["Subject"] = SUBJECT
     message.set_content(text)
-    message.add_alternative(html, subtype="html")
+    message.add_alternative(html_body, subtype="html")
     return message
 
 
-def send_verification_code(to_email, code, unsubscribe_url, ttl_seconds):
+def send_verification_code(to_email, code, unsubscribe_url, ttl_seconds, username=""):
     """Send a verification-code mail; raises on any SMTP failure."""
     cfg = _cfg()
-    message = _message(to_email, code, unsubscribe_url, ttl_seconds)
+    message = _message(to_email, code, unsubscribe_url, ttl_seconds, username)
     server = _open_connection(cfg)
     try:
-        username = (cfg.get("smtp_username") or "").strip()
-        if username:
-            server.login(username, smtp_password() or "")
+        smtp_user = (cfg.get("smtp_username") or "").strip()
+        if smtp_user:
+            server.login(smtp_user, smtp_password() or "")
         server.send_message(message)
     finally:
         try:

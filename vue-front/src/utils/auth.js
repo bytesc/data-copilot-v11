@@ -221,9 +221,10 @@ export async function register(username, email, password, emailCode = '') {
 // Request a registration verification code. Returns the authserver payload
 // ``{sent, verification_required, expires_in}``; when the mail service is down
 // and the deployment falls back to disabled, ``verification_required`` is false
-// and registration proceeds without a code.
-export async function sendEmailCode(email) {
-  return authPost('/email/verification-code', { email })
+// and registration proceeds without a code. The optional ``username`` lets the
+// mail greet the recipient by name.
+export async function sendEmailCode(email, username = '') {
+  return authPost('/email/verification-code', { email, username })
 }
 
 let _refreshPromise = null

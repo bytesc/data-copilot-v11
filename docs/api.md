@@ -1025,7 +1025,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | `/auth/register` | 自助注册（role=user，注册即登录）。`{username,email,password}`；启用邮箱验证时需加 `email_code` |
-| POST | `/auth/email/verification-code` | 发送注册验证码。`{email}`（仅 `email_verification.enabled=true` 时存在，否则 `404`）。返回 `{sent,verification_required,expires_in}` |
+| POST | `/auth/email/verification-code` | 发送注册验证码。`{email,username?}`（仅 `email_verification.enabled=true` 时存在，否则 `404`）。返回 `{sent,verification_required,expires_in}` |
 | GET | `/auth/email/unsubscribe` | 退订：`?email=&token=`（邮件内签名链接）→ 邮箱入黑名单，返回确认页 |
 | GET | `/auth/email/status` | 邮箱验证能力发现：`{email_verification:{enabled,code_ttl_seconds}}`（供后端 `/api/config` 转述给前端） |
 | POST | `/auth/login` | 登录。`{username(或 email),password}` |
