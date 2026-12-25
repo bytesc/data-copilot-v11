@@ -121,8 +121,10 @@ html, body {
   border-left: none;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
   cursor: pointer;
   z-index: 10;
   font-size: 10px;
@@ -132,6 +134,16 @@ html, body {
 
 .panel-toggle:hover {
   background: var(--bg-hover);
+}
+
+.panel-toggle-icon {
+  line-height: 1;
+  font-size: 1.25em;
+}
+
+.panel-toggle-arrow {
+  line-height: 1;
+  font-size: 0.9em;
 }
 
 .theme-toggle {
@@ -1555,49 +1567,61 @@ html, body {
   text-align: center;
 }
 
+.edge-toggle {
+  display: none;
+}
+
 @media (max-width: 768px) {
   .content-row {
-    flex-direction: column;
+    position: relative;
+    flex-direction: row;
+  }
+
+  .left-panel,
+  .right-panel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: min(85vw, 340px);
+    min-width: 0;
+    max-height: none;
+    z-index: 90;
+    transition: transform 0.3s ease;
+    box-shadow: 0 0 28px rgba(0, 0, 0, 0.5);
   }
 
   .left-panel {
-    width: 100%;
-    min-width: 100%;
-    max-height: 40vh;
-    border-right: none;
-    border-bottom: 1px solid var(--border-color);
+    left: 0;
+    border-right: 1px solid var(--border-color);
   }
 
+  .left-panel,
   .left-panel.collapsed {
-    max-height: 0;
-    min-width: 100%;
+    transform: translateX(-100%);
   }
 
-  .panel-toggle {
-    top: auto;
-    bottom: -20px;
-    right: auto;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 40px;
-    height: 20px;
-    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
-    border: 1px solid var(--border-color);
-    border-top: none;
+  .left-panel:not(.collapsed) {
+    transform: translateX(0);
   }
 
+  .right-panel {
+    right: 0;
+    left: auto;
+    border-left: 1px solid var(--border-color);
+  }
+
+  .right-panel,
+  .right-panel.collapsed {
+    transform: translateX(100%);
+  }
+
+  .right-panel:not(.collapsed) {
+    transform: translateX(0);
+  }
+
+  .panel-toggle,
   .panel-toggle.right {
-    display: flex;
-    top: -20px;
-    bottom: auto;
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    width: 40px;
-    height: 20px;
-    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-    border: 1px solid var(--border-color);
-    border-bottom: none;
+    display: none;
   }
 
   .chat-area {
@@ -1609,19 +1633,52 @@ html, body {
     font-size: 13px;
   }
 
-  .right-panel {
-    width: 100%;
-    min-width: 100%;
-    max-height: 30vh;
-    border-left: none;
-    border-top: 1px solid var(--border-color);
+  .edge-toggle {
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    top: 12px;
+    z-index: 95;
+    width: 26px;
+    height: 52px;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 0;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s, opacity 0.2s;
   }
 
-  .right-panel.collapsed {
-    max-height: 0;
-    min-width: 100%;
-    border-top: none;
+  .edge-toggle:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
   }
+
+  .edge-toggle.active {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .edge-left {
+    left: 0;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .edge-right {
+    right: 0;
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  }
+}
+
+.panel-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 80;
 }
 
 .right-panel-inner {

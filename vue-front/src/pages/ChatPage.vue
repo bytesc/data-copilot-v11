@@ -1,8 +1,9 @@
 <template>
   <div class="content-row">
     <aside class="left-panel" :class="{ collapsed: isPanelCollapsed }">
-      <div class="panel-toggle" @click="isPanelCollapsed = !isPanelCollapsed">
-        {{ isPanelCollapsed ? '▶' : '◀' }}
+      <div class="panel-toggle" @click="toggleLeftPanel" title="Toggle left panel">
+        <span class="panel-toggle-icon">☰</span>
+        <span class="panel-toggle-arrow">{{ isPanelCollapsed ? '▶' : '◀' }}</span>
       </div>
       <LeftPanel
         v-if="!isPanelCollapsed"
@@ -19,8 +20,9 @@
     </main>
 
     <aside class="right-panel" :class="{ collapsed: isRightPanelCollapsed }">
-      <div class="panel-toggle right" @click="isRightPanelCollapsed = !isRightPanelCollapsed">
-        {{ isRightPanelCollapsed ? '◀' : '▶' }}
+      <div class="panel-toggle right" @click="toggleRightPanel" title="Toggle right panel">
+        <span class="panel-toggle-icon">📄</span>
+        <span class="panel-toggle-arrow">{{ isRightPanelCollapsed ? '◀' : '▶' }}</span>
       </div>
       <RightPanel
         v-if="!isRightPanelCollapsed"
@@ -33,6 +35,21 @@
         @open-blackboard="showBlackboard = true"
       />
     </aside>
+
+    <button class="edge-toggle edge-left" type="button" :class="{ active: !isPanelCollapsed }" aria-label="Toggle left panel" @click="toggleLeftPanel">
+      <span class="panel-toggle-icon">☰</span>
+      <span class="panel-toggle-arrow">{{ isPanelCollapsed ? '▶' : '◀' }}</span>
+    </button>
+    <button class="edge-toggle edge-right" type="button" :class="{ active: !isRightPanelCollapsed }" aria-label="Toggle right panel" @click="toggleRightPanel">
+      <span class="panel-toggle-icon">📄</span>
+      <span class="panel-toggle-arrow">{{ isRightPanelCollapsed ? '◀' : '▶' }}</span>
+    </button>
+
+    <div
+      v-if="isMobile && (!isPanelCollapsed || !isRightPanelCollapsed)"
+      class="panel-backdrop"
+      @click="closePanels"
+    ></div>
 
     <BlackboardModal
       v-if="showBlackboard"
@@ -80,7 +97,8 @@ function isMobileViewport() {
   return window.innerWidth <= 768
 }
 
-let lastMobile = isMobileViewport()
+const isMobile = ref(isMobileViewport())
+let lastMobile = isMobile.value
 const isPanelCollapsed = ref(lastMobile)
 const isRightPanelCollapsed = ref(lastMobile)
 const showResume = ref(false)
@@ -90,12 +108,30 @@ const yamlBusy = ref(false)
 
 function syncPanelsWithViewport() {
   const mobile = isMobileViewport()
+  isMobile.value = mobile
   if (mobile === lastMobile) return
   lastMobile = mobile
   if (mobile) {
     isPanelCollapsed.value = true
     isRightPanelCollapsed.value = true
   }
+}
+
+function closePanels() {
+  isPanelCollapsed.value = true
+  isRightPanelCollapsed.value = true
+}
+
+function toggleLeftPanel() {
+  const opening = isPanelCollapsed.value
+  isPanelCollapsed.value = !isPanelCollapsed.value
+  if (opening && isMobile.value) isRightPanelCollapsed.value = true
+}
+
+function toggleRightPanel() {
+  const opening = isRightPanelCollapsed.value
+  isRightPanelCollapsed.value = !isRightPanelCollapsed.value
+  if (opening && isMobile.value) isPanelCollapsed.value = true
 }
 
 onMounted(async () => {
