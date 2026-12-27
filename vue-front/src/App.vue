@@ -1,8 +1,16 @@
 <template>
   <div class="app-container">
     <nav class="top-nav">
+      <button
+        class="nav-toggle"
+        type="button"
+        :aria-expanded="navOpen"
+        aria-label="Toggle navigation menu"
+        @click="navOpen = !navOpen"
+      >☰</button>
+
       <div class="nav-brand">
-        <router-link to="/" class="nav-logo">Data-Copilot</router-link>
+        <router-link to="/" class="nav-logo" @click="navOpen = false">Data-Copilot</router-link>
       </div>
       <div class="nav-links">
         <router-link to="/" class="nav-link" active-class="nav-link-active">
@@ -45,7 +53,42 @@
           <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
         </svg>
       </button>
+
+      <div class="nav-menu" :class="{ open: navOpen }">
+        <router-link to="/" class="nav-link nav-menu-link" active-class="nav-link-active" @click="navOpen = false">
+          <span class="nav-icon">💬</span> Chat
+        </router-link>
+        <router-link to="/history" class="nav-link nav-menu-link" active-class="nav-link-active" @click="navOpen = false">
+          <span class="nav-icon">🕘</span> History
+        </router-link>
+        <router-link v-if="enableBaseKnowledge && enableEdit" to="/knowledge" class="nav-link nav-menu-link" active-class="nav-link-active" @click="navOpen = false">
+          <span class="nav-icon">📖</span> Knowledge
+        </router-link>
+        <router-link v-if="enableEdit" to="/data" class="nav-link nav-menu-link" active-class="nav-link-active" @click="navOpen = false">
+          <span class="nav-icon">📊</span> Data
+        </router-link>
+        <router-link to="/tools" class="nav-link nav-menu-link" active-class="nav-link-active" @click="navOpen = false">
+          <span class="nav-icon">🔧</span> Tools
+        </router-link>
+        <router-link v-if="admin" to="/users" class="nav-link nav-menu-link" active-class="nav-link-active" @click="navOpen = false">
+          <span class="nav-icon">👥</span> Users
+        </router-link>
+
+        <div v-if="authEnabled" class="nav-menu-account">
+          <template v-if="authenticated">
+            <router-link to="/profile" class="nav-link nav-menu-link" active-class="nav-link-active" @click="navOpen = false">
+              <span class="nav-icon">👤</span> {{ username || 'Profile' }}
+            </router-link>
+            <button class="nav-link nav-btn nav-menu-link" @click="navOpen = false; onLogout()">Logout</button>
+          </template>
+          <router-link v-else to="/login" class="nav-link nav-menu-link" active-class="nav-link-active" @click="navOpen = false">
+            <span class="nav-icon">🔑</span> Login
+          </router-link>
+        </div>
+      </div>
     </nav>
+
+    <div v-if="navOpen" class="nav-backdrop" @click="navOpen = false"></div>
 
     <div class="page-content">
       <router-view />
@@ -69,6 +112,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
 const router = useRouter()
 const isDark = ref(true)
+const navOpen = ref(false)
 
 const enableBaseKnowledge = computed(() => configState.enable_base_knowledge)
 const enableEdit = computed(() => configState.enable_edit)
@@ -196,6 +240,36 @@ onMounted(async () => {
   cursor: pointer;
 }
 
+.nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.2s, color 0.2s;
+}
+
+.nav-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.nav-menu {
+  display: none;
+}
+
+.nav-backdrop {
+  display: none;
+}
+
 .page-content {
   flex: 1;
   display: flex;
@@ -206,8 +280,19 @@ onMounted(async () => {
 
 @media (max-width: 768px) {
   .top-nav {
+    position: relative;
     padding: 0 12px;
     gap: 8px;
+    overflow: visible;
+  }
+
+  .nav-toggle {
+    display: flex;
+  }
+
+  .nav-links,
+  .nav-account {
+    display: none;
   }
 
   .nav-logo {
@@ -222,6 +307,65 @@ onMounted(async () => {
 
   .nav-logout {
     display: none;
+  }
+
+  .theme-toggle {
+    margin-left: auto;
+  }
+
+  .nav-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    padding: 8px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    transform: translateY(-8px);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.2s ease, opacity 0.2s ease, visibility 0.2s;
+    z-index: 70;
+  }
+
+  .nav-menu.open {
+    transform: translateY(0);
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .nav-menu-link {
+    width: 100%;
+    min-height: 44px;
+    padding: 12px 14px;
+    font-size: 14px;
+    justify-content: flex-start;
+  }
+
+  .nav-menu-account {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-color);
+  }
+
+  .nav-backdrop {
+    display: block;
+    position: fixed;
+    top: 48px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 65;
   }
 }
 </style>
