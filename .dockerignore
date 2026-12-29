@@ -17,25 +17,3 @@ agent_log.txt
 perf_log.csv
 .kilo
 docker-cmd.txt
-
-# ---------------------------------------------------------------------------
-# Secrets must NEVER be baked into any image layer (docker save / a pushed tag
-# would leak them permanently). They are provided at run time through the bind
-# mounts declared in docker/docker-compose.*.yml instead:
-#   - authserver/keys             RS256 signing key pair (private key!)
-#   - token_proxy/keys|proxy_keys real upstream tokens / proxy keys
-#   - *_service_token.txt         shared backend<->authserver credential
-#   - auth_smtp_password.txt      SMTP authorization code
-#   - agent/utils/llm_access/*.txt  real LLM API keys (backend mounts this dir)
-# authserver/auth_config.yaml is intentionally NOT excluded: the auth image
-# carries its own config (docker/Dockerfile.auth rewrites its DSN host at build
-# time). docker/Dockerfile.backend copies only its explicit runtime tree, so the
-# backend image does not receive it.
-# ---------------------------------------------------------------------------
-authserver/keys
-authserver/auth_service_token.txt
-authserver/auth_smtp_password.txt
-auth_service_token.txt
-token_proxy/keys
-token_proxy/proxy_keys
-agent/utils/llm_access/*.txt

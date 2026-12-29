@@ -3,10 +3,10 @@
 # ----------------------------------------------------------------------------
 # This file is a REFERENCE TEMPLATE only - no code reads it. To use it, copy it
 # over config/config.yaml (the real config the backend image is built with):
-# Dockerfile.backend copies the config/ directory into the image explicitly, so
-# it uses the config/config.yaml present in the build context. Build-time
-# rewrites happen on the copy inside the image only, so your local
-# config/config.yaml is never modified.
+# Dockerfile.backend packages the repository as-is (COPY . .), so it uses the
+# config/config.yaml present in the build context. Build-time rewrites happen on
+# the copy inside the image only, so your local config/config.yaml is never
+# modified.
 #
 # Database DSNs point at the host-published ports of the standalone DB containers
 # (querydb 3307 / sysdb 3308) and use `localhost`; at build time the Dockerfile
