@@ -77,7 +77,7 @@ GET /api/doc-workspace/file/outline_{session_id}_{base}.yaml
 ```
 前端从文件名提取 `base_full = {session_id}_{base}`，按优先级恢复：
 1. `GET /api/doc-workspace/file/draft_{base_full}.md` → **200** → 解析章节，跳转 **review**
-2. 无合并稿，逐文件请求 `GET /api/doc-workspace/file/draft_{base_full}_sNN.md` → **有文件** → 恢复已确认节（最后一节不加入 confirmedSections，放入编辑缓冲区避免重复），跳转 **sections**
+2. 无合并稿，逐文件请求 `GET /api/doc-workspace/file/draft_{base_full}_sNN.md` → **有文件** → 恢复已确认节（最后一节不加入 confirmedSections，放入编辑缓冲区避免重复），跳转 **sections**。此时**总节数取自 outline 的实时节数**（`sectionCount`，用 `js-yaml` 解析），而非已存在的草稿文件数：只生成到第 5 节就中断的 10 节文档，恢复后仍显示 `Section 6/10` 并可继续生成，不会把第 5 节误当作最后一节提前收尾。
 3. 都 **404** → 跳转 **YAML 编辑**
 
 ### 3. 生成 YAML 大纲
