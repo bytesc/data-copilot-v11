@@ -227,6 +227,24 @@ export async function sendEmailCode(email, username = '') {
   return authPost('/email/verification-code', { email, username })
 }
 
+// Request a password-reset code. The authserver always answers the same generic
+// payload regardless of whether the account exists (anti-enumeration), so the
+// caller must not branch on it beyond "a code was requested".
+export async function requestPasswordReset(email) {
+  return authPost('/password/forgot', { email })
+}
+
+// Consume a reset code and set a new password. On success the authserver revokes
+// every session for the account and does NOT issue tokens, so the caller returns
+// to /login. Unknown/expired/wrong codes all surface as the same error.
+export async function resetPassword(email, code, newPassword) {
+  return authPost('/password/reset', {
+    email,
+    code,
+    new_password: newPassword,
+  })
+}
+
 let _refreshPromise = null
 
 // Adopt the tokens a sibling tab already wrote to the shared localStorage.

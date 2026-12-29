@@ -15,12 +15,18 @@ import HistoryPage from '@/pages/HistoryPage.vue'
 import ChatHistoryPage from '@/pages/ChatHistoryPage.vue'
 import WebHistoryPage from '@/pages/WebHistoryPage.vue'
 import LoginPage from '@/pages/LoginPage.vue'
+import ForgotPasswordPage from '@/pages/ForgotPasswordPage.vue'
 import UserManagePage from '@/pages/UserManagePage.vue'
 import ProfilePage from '@/pages/ProfilePage.vue'
 
 const routes = [
   { path: '/', name: 'chat', component: ChatPage },
   { path: '/login', name: 'login', component: LoginPage },
+  {
+    path: '/forgot-password',
+    name: 'forgot-password',
+    component: ForgotPasswordPage,
+  },
   {
     path: '/profile',
     name: 'profile',
@@ -79,7 +85,10 @@ router.beforeEach(async (to) => {
   // Auth disabled (guest mode): no login, profile or user-management routes.
   if (
     configState.enable_auth === false &&
-    (to.path === '/login' || to.path === '/profile' || to.path === '/users')
+    (to.path === '/login' ||
+      to.path === '/forgot-password' ||
+      to.path === '/profile' ||
+      to.path === '/users')
   ) {
     return { path: '/' }
   }
@@ -97,6 +106,7 @@ router.beforeEach(async (to) => {
     configState.enable_auth !== false &&
     configState.allow_guest === false &&
     to.path !== '/login' &&
+    to.path !== '/forgot-password' &&
     !isAuthenticated()
   ) {
     return { path: '/login', query: { redirect: to.fullPath } }

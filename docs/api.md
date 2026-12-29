@@ -1028,6 +1028,8 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | POST | `/auth/email/verification-code` | 发送注册验证码。`{email,username?}`（仅 `email_verification.enabled=true` 时存在，否则 `404`）。返回 `{sent,verification_required,expires_in}` |
 | GET | `/auth/email/unsubscribe` | 退订：`?email=&token=`（邮件内签名链接）→ 邮箱入黑名单，返回确认页 |
 | GET | `/auth/email/status` | 邮箱验证能力发现：`{email_verification:{enabled,code_ttl_seconds}}`（供后端 `/api/config` 转述给前端） |
+| POST | `/auth/password/forgot` | 请求邮箱找回密码验证码。`{email}`（仅 `email_verification.enabled=true` 时存在，否则 `404`）。**恒返回** `{sent,expires_in}`，不区分邮箱是否存在（防枚举） |
+| POST | `/auth/password/reset` | 用验证码重置密码。`{email,code,new_password}`（同一开关）。成功改密并使该账号**全部会话失效**（`token_version+1` + 吊销 refresh），**不签发令牌**，前端回到 `/login` |
 | POST | `/auth/login` | 登录。`{username(或 email),password}` |
 | POST | `/auth/refresh` | 刷新。`{refresh_token}` → 新 access + 新 refresh |
 | POST | `/auth/logout` | 登出。`{refresh_token}` |
@@ -1037,6 +1039,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | GET | `/health` | 健康检查 |
 
 > **邮箱注册验证**（可选，`email_verification.enabled`）：为 `false` 时注册与改造前**完全一致**（不校验 `email_code`、不查黑名单），上述 `/auth/email/*` 除 `status` 外均 `404`。开启后取码按**每邮箱 + 每 IP** 限流，发信失败由 `on_smtp_error` 决定回退关闭（`allow`，当日该邮箱免验）或拒绝（`block`，`502`）。详细流程见 [`auth.md`](auth.md) §6。
+> **邮箱找回密码**（同一开关 `email_verification.enabled`）：为 `false` 时 `/auth/password/forgot` 与 `/auth/password/reset` 均 `404`。`forgot` 恒返回通用结果（防枚举，且**忽略** `on_smtp_error`，失败只记日志）；`reset` 对“无码/过期/码错/账号不存在或停用”一律返回同一 `400`。重置码复用注册验证码的 TTL/位数/限流/错误次数上限，写入同一 `email_verification` 表（`purpose="reset"`），**不写 `bypass`**。
 
 登录/注册/刷新返回：
 

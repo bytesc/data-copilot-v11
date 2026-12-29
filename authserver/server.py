@@ -459,6 +459,12 @@ class _SlidingThrottle:
 _email_send_email_throttle = _SlidingThrottle()
 _email_send_ip_throttle = _SlidingThrottle()
 
+# Password-reset send throttles: kept apart from the registration maps so a
+# burst of reset requests cannot consume the registration email/IP quota (and
+# vice versa).
+_reset_send_email_throttle = _SlidingThrottle()
+_reset_send_ip_throttle = _SlidingThrottle()
+
 
 # --------------------------------------------------------------------------
 # Request models
@@ -475,6 +481,16 @@ class SendCodeInput(BaseModel):
     email: str
     # Optional: when supplied the verification mail greets the user by name.
     username: str = ""
+
+
+class ForgotPasswordInput(BaseModel):
+    email: str
+
+
+class ResetPasswordInput(BaseModel):
+    email: str
+    code: str
+    new_password: str
 
 
 class LoginInput(BaseModel):
@@ -789,6 +805,157 @@ def email_status():
             "code_ttl_seconds": int(cfg.get("code_ttl_seconds", 600)),
         }
     }
+
+
+# ---- Password reset by email (self-service; master switch = email_verification) ----
+
+
+@app.post("/auth/password/forgot")
+def password_forgot(payload: ForgotPasswordInput, request: Request):
+    """Email a password-reset code. Only active when the master switch is on.
+
+    Anti-enumeration: the response is IDENTICAL whether or not an account exists
+    (or the account is disabled / the address is blacklisted / the SMTP send
+    fails). ``on_smtp_error`` is deliberately ignored here: returning 502 for an
+    existing-but-unsendable account would itself leak which addresses are
+    registered. Failures are logged only.
+    """
+    cfg = _email_cfg()
+    if not cfg.get("enabled"):
+        raise HTTPException(status_code=404, detail="Email service is disabled")
+    client_ip = _client_ip(request)
+    email = (payload.email or "").strip()
+    if not _valid_email(email):
+        raise HTTPException(status_code=400, detail="A valid email is required")
+    limit = int(cfg.get("max_send_per_email", 5))
+    window = int(cfg.get("send_window_seconds", 3600))
+    _reset_send_email_throttle.hit(
+        f"reset-email:{email}", limit, window,
+        "Too many reset codes requested for this email; try again later",
+    )
+    _reset_send_ip_throttle.hit(
+        f"reset-ip:{client_ip}", max(limit, 1) * 10, window,
+        "Too many reset requests from this client; try again later",
+    )
+    ttl = int(cfg.get("code_ttl_seconds", 600))
+    # Decide silently whether to actually send; never reveal the outcome.
+    with engine.connect() as conn:
+        if _is_blacklisted(conn, email):
+            return {"sent": True, "expires_in": ttl}
+        user = _get_user(conn, email=email)
+        if user is None or (user.status or "active") != "active":
+            return {"sent": True, "expires_in": ttl}
+    code = security.generate_numeric_code(int(cfg.get("code_length", 6)))
+    sent = True
+    try:
+        mailer.send_password_reset_code(email, code, ttl, user.username)
+    except Exception as exc:
+        sent = False
+        print(f"[WARNING] password reset email to {email!r} failed: {exc}", flush=True)
+    if sent:
+        with engine.connect() as conn:
+            # Supersede any earlier unconsumed reset code for this address.
+            conn.execute(
+                update(email_verification)
+                .where(
+                    email_verification.c.email == email,
+                    email_verification.c.purpose == "reset",
+                    email_verification.c.consumed == 0,
+                )
+                .values(consumed=1)
+            )
+            # Never a ``bypass`` row: a reset must always require the code.
+            conn.execute(
+                insert(email_verification).values(
+                    email=email,
+                    purpose="reset",
+                    code_hash=security.hash_email_code(code),
+                    expires_at=_utcnow() + timedelta(seconds=ttl),
+                    attempts=0,
+                    consumed=0,
+                    bypass=0,
+                    created_at=_utcnow(),
+                )
+            )
+            conn.commit()
+    return {"sent": True, "expires_in": ttl}
+
+
+@app.post("/auth/password/reset")
+def password_reset(payload: ResetPasswordInput):
+    """Consume a reset code and set a new password. Master-switch gated.
+
+    Any failure (no code, expired, wrong code, unknown/disabled account) returns
+    the SAME generic error so the endpoint cannot be used to enumerate accounts.
+    On success the password is changed, all refresh tokens are revoked and the
+    token version is bumped, so every existing session is logged out; the caller
+    re-authenticates afterwards (this endpoint does not issue tokens).
+    """
+    cfg = _email_cfg()
+    if not cfg.get("enabled"):
+        raise HTTPException(status_code=404, detail="Email service is disabled")
+    _validate_password(payload.new_password)
+    email = (payload.email or "").strip()
+    generic = HTTPException(status_code=400, detail="Invalid or expired code")
+    if not _valid_email(email):
+        raise generic
+    max_attempts = int(cfg.get("max_verify_attempts", 5))
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(email_verification)
+            .where(
+                email_verification.c.email == email,
+                email_verification.c.purpose == "reset",
+                email_verification.c.consumed == 0,
+                email_verification.c.expires_at >= _utcnow(),
+            )
+            .order_by(email_verification.c.id.desc())
+        ).fetchone()
+        if row is None:
+            raise generic
+        if int(row.attempts or 0) >= max_attempts:
+            raise HTTPException(
+                status_code=400, detail="Too many incorrect codes; request a new one"
+            )
+        if security.hash_email_code((payload.code or "").strip()) != row.code_hash:
+            conn.execute(
+                update(email_verification)
+                .where(email_verification.c.id == row.id)
+                .values(attempts=email_verification.c.attempts + 1)
+            )
+            conn.commit()
+            raise generic
+        user = _get_user(conn, email=email)
+        if user is None or (user.status or "active") != "active":
+            raise generic
+        # Atomically claim the row (single use): a concurrent request presenting
+        # the same code matches 0 rows and is rejected.
+        claimed = conn.execute(
+            update(email_verification)
+            .where(
+                email_verification.c.id == row.id,
+                email_verification.c.consumed == 0,
+            )
+            .values(consumed=1)
+        )
+        if claimed.rowcount != 1:
+            raise generic
+        uid = user.uid
+        conn.execute(
+            update(auth_user)
+            .where(auth_user.c.uid == uid)
+            .values(
+                password_hash=security.hash_password(payload.new_password),
+                must_change_password=0,
+                pw_changed_at=_utcnow(),
+                token_version=auth_user.c.token_version + 1,
+                updated_at=_utcnow(),
+            )
+        )
+        _revoke_all_refresh(conn, uid)
+        _audit(conn, uid, "password_reset", uid)
+        conn.commit()
+    return {"reset": True}
 
 
 @app.post("/auth/login")

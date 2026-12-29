@@ -70,6 +70,8 @@ python server.py            # 监听 auth_config.yaml 的 server.host/port
 
 注册流程：`POST /auth/email/verification-code` 取码（**限流**：每邮箱 + 每 IP）→ 邮件含验证码与退订链接 → `POST /auth/register` 携带 `email_code` 完成注册。退订点 `GET /auth/email/unsubscribe` 即把该邮箱加入黑名单。
 
+**邮箱找回密码**复用同一总开关 `email_verification.enabled` 与同一张 `email_verification` 表（`purpose="reset"`），验证码 TTL/位数/限流/错误次数上限沿用上述配置（无需新增配置项）：`POST /auth/password/forgot`（`{email}`，取码；**无论账号是否存在恒返回通用结果**、**忽略 `on_smtp_error`**，发信失败只记日志，避免以 502 泄露账号是否注册）→ `POST /auth/password/reset`（`{email,code,new_password}`，核销验证码后改密并使账号 `token_version+1`、吊销全部 refresh；**不签发令牌**）。重置流程**绝不写 `bypass`**（必须持有验证码才能改密）。邮件主题/正文定义在 `mailer.py` 顶部的 `RESET_SUBJECT` / `RESET_TEXT_BODY` / `RESET_HTML_BODY`（事务性邮件，无退订链接）。
+
 **邮件内容（主题/正文）**：定义在 `mailer.py` **文件顶部**的三个常量，中英双语、英文在前：
 
 - `SUBJECT`：邮件主题；
@@ -84,6 +86,8 @@ python server.py            # 监听 auth_config.yaml 的 server.host/port
 |------|------|------|------|
 | POST | `/auth/register` | 自助注册（role=user，注册即登录；开启邮箱验证时需 `email_code`） | 无 |
 | POST | `/auth/email/verification-code` | 发送注册验证码（仅在 `email_verification.enabled` 时存在） | 无 |
+| POST | `/auth/password/forgot` | 请求邮箱找回密码验证码（同一开关；恒返回通用结果，防枚举） | 无 |
+| POST | `/auth/password/reset` | 用验证码重置密码并使该账号全部会话失效（同一开关，不签发令牌） | 无 |
 | GET | `/auth/email/unsubscribe` | 退订（把邮箱加入黑名单） | 无（签名链接） |
 | POST | `/auth/login` | 登录 | 无 |
 | POST | `/auth/refresh` | 刷新（轮换） | 无 |

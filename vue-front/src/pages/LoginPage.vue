@@ -73,6 +73,10 @@
         </template>
       </p>
 
+      <p v-if="mode === 'login' && emailVerificationEnabled()" class="login-forgot">
+        <router-link to="/forgot-password">Forgot password?</router-link>
+      </p>
+
       <router-link to="/" class="login-anon">Continue without signing in (chat only)</router-link>
     </div>
   </div>
@@ -329,6 +333,17 @@ async function submit() {
 }
 
 .login-switch a {
+  color: var(--accent-blue);
+}
+
+.login-forgot {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.login-forgot a {
   color: var(--accent-blue);
 }
 

@@ -103,6 +103,8 @@ flowchart LR
   还是拒绝注册（`block`，返回 `502`）。邮件含验证码与**退订链接**（`GET /auth/email/unsubscribe`，HMAC 签名，点即入黑名单）；
   管理员可经 `/auth/internal/email-blacklist` 增删查黑名单。前端是否显示验证码输入由后端 `/api/config` 下发的
   `email_verification` 决定（后端从 authserver `GET /auth/email/status` 取，失败按关闭处理）。
+  同一开关也控制**邮箱找回密码**：`POST /auth/password/forgot`（取码，恒返回通用结果防枚举）与
+  `POST /auth/password/reset`（用码改密，成功后账号全线下线、不签发令牌），关闭时两者均 `404`。
 
 ---
 
@@ -158,6 +160,11 @@ flowchart LR
 3. 前端 `POST /auth/register {username,email,password,email_code}`；authserver 核销验证码后建号（`bypass` 回退记录可免码）。
 4. 前端是否渲染验证码输入：启动时 `GET /api/config` 返回 `email_verification`（后端从 authserver `GET /auth/email/status` 取，60s 缓存，失败按关闭）。
 5. 管理员在主后端聚合的 admin 接口之外，可直调 authserver `/auth/internal/email-blacklist`（GET/POST/DELETE，service token 或 admin JWT）。
+
+**邮箱找回密码（同开关 `email_verification.enabled`）**
+1. 前端 `/forgot-password` 页经主后端 `POST /auth/password/forgot {email}` 取重置码（authserver 校验开关/黑名单/双限流后，仅在账号存在且激活时发信；**无论结果如何恒返回 `{sent,expires_in}`**，且**忽略 `on_smtp_error`**，发信失败只记日志——避免以 502 泄露账号是否存在）。
+2. 用户收到重置码后填码 + 新密码：`POST /auth/password/reset {email,code,new_password}`。authserver 核销 `purpose="reset"` 的验证码（`consumed` 一次性、限制错误次数、**绝不 `bypass`**），改密并使该账号 `token_version+1`、吊销全部 refresh；**不签发令牌**，前端提示成功后跳 `/login` 重新登录。任一失败（无码/过期/码错/账号不存在或停用）返回**同一** `400`，不区分账号。
+3. 入口仅当 `/api/config` 的 `email_verification.enabled=true` 时显示（登录页“Forgot password?”链接；`allow_guest=false` 时 `/forgot-password` 亦在登录守卫白名单内）。
 
 ---
 
