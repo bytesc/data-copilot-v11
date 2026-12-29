@@ -5,11 +5,11 @@
       <template v-if="step === 'pick'">
         <div class="modal-header">
           <h3>Document Generation</h3>
-          <p class="modal-subtitle">Resume a draft this browser created, open one by its exact name, or start fresh.</p>
+          <p class="modal-subtitle">Resume a draft for this session or start fresh.</p>
           <button class="close-btn" @click="onClose" title="Close">✕</button>
         </div>
         <div class="modal-body pick-body">
-          <div v-if="availableFiles.length === 0 && !loadingFiles" class="empty-text">No outline was created in this browser yet.</div>
+          <div v-if="availableFiles.length === 0 && !loadingFiles" class="empty-text">No outline was found for this session yet.</div>
           <div v-if="loadingFiles" class="loading-text">Checking saved files...</div>
           <div v-else-if="availableFiles.length > 0">
             <h4 class="pick-section-title">Resume from saved:</h4>
@@ -33,20 +33,6 @@
                 <button class="pick-delete" @click.stop="confirmDelete(f)" title="Delete">✕</button>
               </div>
             </div>
-          </div>
-          <div class="open-by-name">
-            <label class="open-by-name-label">Open by exact file name:</label>
-            <div class="open-by-name-row">
-              <input
-                class="open-by-name-input"
-                v-model="openByName"
-                spellcheck="false"
-                placeholder="outline_<session>_<id>.yaml"
-                @keyup.enter="openByNameSubmit"
-              />
-              <button class="btn btn-secondary" @click="openByNameSubmit">Open</button>
-            </div>
-            <div v-if="openByNameError" class="parse-error">{{ openByNameError }}</div>
           </div>
           <button class="btn btn-primary start-fresh-btn" @click="startFresh">Start Fresh</button>
         </div>
@@ -271,6 +257,7 @@ import { marked } from 'marked'
 import * as jsyaml from 'js-yaml'
 import YamlVisualEditor from './YamlVisualEditor.vue'
 import { notifyError, showErrorToast } from '@/utils/toast.js'
+import { fetchSessionOutlines } from '@/utils/api.js'
 
 function generateRandomString(length = 8) {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
@@ -394,13 +381,13 @@ function writeKnownFiles(all) {
   }
 }
 
-function rememberFile(name) {
+function rememberFile(name, mtime) {
   if (!name) return
   const sid = props.sessionId || ''
   const all = readKnownFiles()
   const list = Array.isArray(all[sid]) ? all[sid] : []
   all[sid] = [
-    { name, mtime: Math.floor(Date.now() / 1000) },
+    { name, mtime: mtime || Math.floor(Date.now() / 1000) },
     ...list.filter(f => f && f.name !== name),
   ]
   writeKnownFiles(all)
@@ -414,34 +401,33 @@ function forgetFile(name) {
   writeKnownFiles(all)
 }
 
-function loadAvailableFiles() {
+async function loadAvailableFiles() {
   loadingFiles.value = true
   const sid = props.sessionId || ''
   const all = readKnownFiles()
-  const list = Array.isArray(all[sid]) ? all[sid] : []
-  availableFiles.value = list
-    .filter(f => f && f.name)
-    .slice()
+  const localList = Array.isArray(all[sid]) ? all[sid] : []
+  // Ask the server for this session's outlines so the pick step lists them
+  // automatically (no file name to type) even on a fresh browser. The endpoint
+  // is session-scoped and ownership-gated; a 401/404 just falls back to the
+  // local names this browser already recorded.
+  let serverList = []
+  if (sid) {
+    try {
+      serverList = await fetchSessionOutlines(sid)
+      for (const f of serverList) {
+        if (f && f.name) rememberFile(f.name, f.mtime)
+      }
+    } catch (_) {
+      /* listing unavailable: keep working with the local index */
+    }
+  }
+  const merged = new Map()
+  for (const f of [...serverList, ...localList]) {
+    if (f && f.name && !merged.has(f.name)) merged.set(f.name, f)
+  }
+  availableFiles.value = [...merged.values()]
     .sort((a, b) => (b.mtime || 0) - (a.mtime || 0))
   loadingFiles.value = false
-}
-
-const openByName = ref('')
-const openByNameError = ref('')
-
-function openByNameSubmit() {
-  openByNameError.value = ''
-  const name = (openByName.value || '').trim()
-  // Accept only a plain outline file name: no path, no glob, no other extension.
-  // (The server rejects those too; this is just a clear client-side message.)
-  if (!/^outline_[A-Za-z0-9_-]+\.yaml$/.test(name)) {
-    openByNameError.value = 'Enter a valid outline name, e.g. outline_<session>_<id>.yaml'
-    return
-  }
-  openByName.value = ''
-  loadFile({ name }).then((ok) => {
-    if (ok === false) openByNameError.value = `File not found: ${name}`
-  })
 }
 
 function parseSectionsFromMd(text) {
@@ -1007,11 +993,6 @@ onUnmounted(() => {
 .btn-sm { padding: 4px 12px; font-size: 12px; }
 .yaml-viewer-body { min-height: 300px; }
 .start-fresh-btn { align-self: center; margin-top: 12px; padding: 10px 24px; font-size: 14px; }
-.open-by-name { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border-color); }
-.open-by-name-label { display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
-.open-by-name-row { display: flex; align-items: center; gap: 8px; }
-.open-by-name-input { flex: 1; min-width: 0; padding: 8px 10px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); color: var(--text-primary); font-family: monospace; font-size: 13px; }
-.open-by-name-input:focus { outline: none; border-color: var(--accent-blue); }
 .confirm-overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 10; border-radius: var(--radius); }
 .confirm-dialog { background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: var(--radius); padding: 24px; box-shadow: 0 4px 16px rgba(0,0,0,0.3); }
 .confirm-dialog:not(.yaml-viewer) { max-width: 400px; }

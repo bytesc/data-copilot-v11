@@ -494,9 +494,15 @@ def is_edit_path(path: str) -> bool:
 # the login screen. The doc-workspace READ endpoint mirrors the unauthenticated
 # static ``/tmp_imgs/`` file serving: it exposes one file only when its EXACT
 # name is supplied (the client remembers the names it created), so it never
-# enables enumeration and never writes. There is no "list workspace files"
-# endpoint by design, so names cannot be enumerated. Only the GET route is
-# listed here; ``save``/``outline``/``drafts`` stay login-gated.
+# enables enumeration and never writes. Only the GET route is listed here;
+# ``save``/``outline``/``drafts`` stay login-gated.
+#
+# The session-scoped outline listing (``GET /api/session/{session_id}/outlines``)
+# is deliberately NOT here: it accepts a ``session_id`` instead of an exact file
+# name, so it stays under the normal login gate and the caller still has to pass
+# the session ownership check (``main._can_read_session``). It lists only that
+# one session's files, so the by-design anti-enumeration property of the
+# by-exact-name read route is preserved.
 _PUBLIC_API_PREFIXES = (
     "/api/config",
     "/api/models/",

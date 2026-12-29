@@ -707,13 +707,28 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 > 唯一的 **GET** 读取接口 `GET /api/doc-workspace/file/{filename}` 与静态文件接口
 > `GET /tmp_imgs/{filename}` 一致：**不鉴权**，即使 `allow_guest=false` 也可匿名访问，
-> 但只有给出**完整文件名**才能读到（不提供列目录接口，无法枚举）。其余写接口
+> 但只有给出**完整文件名**才能读到（不提供**全局**列目录接口，无法枚举）。其余写接口
 > （`save`/`outline`/`drafts`）仍受 `allow_guest=false` 的强制登录限制。
+>
+> 唯一的例外是**单会话受限列表** `GET /api/session/{session_id}/outlines`：它按
+> `session_id` 只返回该会话的 `outline_*` 文件，受登录门槛 + 会话所有权校验
+> （`main._can_read_session`），不提供跨会话枚举。
 
 #### GET `/api/doc-workspace/file/{filename}`
 
 读取工作区文件内容。`filename` 禁止包含 `../` 或 `/`。**不鉴权**（同 `/tmp_imgs`）。
-没有“列出工作区文件”的接口：文件名由客户端自己记录，或通过“按精确文件名打开”输入框提供。
+没有全局“列出工作区文件”的接口：文件名由前端内部持有（本地记忆 + 单会话列表接口），前端不再提供手动输入文件名的入口。
+
+#### GET `/api/session/{session_id}/outlines`
+
+列出该会话在 `doc_workspace/` 下的大纲文件（匹配 `outline_{session_id}_{token}.yaml`）。
+与 `/api/session/{session_id}/history`、`/generated-files` 相同的鉴权与所有权校验：
+未登录游客仅可访问无主会话（`allow_guest=false` 时需登录），非本人 / 不存在的会话返回 `404`。
+
+**响应** `200`
+```json
+{ "files": [ { "name": "outline_xxx_ab12cd34.yaml", "mtime": 1730000000.0 } ] }
+```
 
 #### POST `/api/doc-workspace/save/{filename}`
 

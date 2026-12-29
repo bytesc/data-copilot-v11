@@ -61,8 +61,9 @@ enable_auth: true
 #                token (guests get 401 / are redirected to /login). Only the SPA
 #                bootstrap and the doc-workspace READ-by-exact-name endpoint stay
 #                public: /api/config, /api/models/ and /api/doc-workspace/file/*
-#                (there is NO list endpoint; the doc-workspace save/outline/drafts
-#                routes stay login-gated).
+#                (the doc-workspace save/outline/drafts routes stay login-gated,
+#                and the session-scoped outline listing
+#                /api/session/{session_id}/outlines is also login-gated).
 # Ignored when enable_auth is false (everyone is a guest in that mode).
 allow_guest: true
 auth:

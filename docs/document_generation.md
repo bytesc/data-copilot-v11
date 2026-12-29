@@ -53,11 +53,22 @@ Conversation History:
 
 ### 1. 弹窗打开（恢复面板）
 
-后端**没有**“列出工作区文件”的接口：文件名内嵌 session id，列目录会把全部用户的大纲/草稿名暴露给
-任意调用方。恢复列表来自**浏览器本地记忆**：本机把本会话生成/保存过的 `outline_*` 文件名记在
-`localStorage`（键 `data-copilot-doc-workspace-files`，按 `session_id` 分组），弹窗打开时只展示这些；
-跨浏览器/跨设备时改用面板里的“按精确文件名打开”输入框，填入完整名（如
-`outline_{session_id}_{base}.yaml`）即可读取。
+后端**没有**“列出全部工作区文件”的接口：文件名内嵌 session id，跨会话列目录会把全部用户的大纲/草稿名暴露给
+任意调用方（这也是精度读取接口刻意不可枚举的原因）。恢复列表改由**按 session_id 的受限列表接口**
+提供：
+
+```
+GET /api/session/{session_id}/outlines
+→ { files: [{ name, mtime }] }
+```
+
+- 该接口只返回**当前 session** 的 `outline_*` 文件，且带所有权校验（同 `/history`、`/generated-files`），
+  不提供跨会话枚举。
+- 弹窗打开时前端用传入的 `session_id` 自动请求，并与浏览器本地记忆
+  （`localStorage` 键 `data-copilot-doc-workspace-files`，按 `session_id` 分组）合并去重后展示；
+  服务端返回的 `mtime` 会回写本地索引。
+- 接口不可用（离线 / 未登录 / 404）时回退到本地记忆；跨浏览器、跨设备时先用 Resume Session 恢复会话，
+  之后大纲会自动列出。面板**不再提供手动输入文件名的入口**（后台读取接口按精确文件名存在，但只由前端内部使用）。
 
 ### 2. 恢复（Continue 按钮触发）
 
@@ -172,7 +183,8 @@ SSE: `finalize: done { download_url_md/docx/pdf }`
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/api/doc-workspace/file/{filename}` | 读取文件（需完整文件名；无列目录接口） |
+| GET | `/api/session/{session_id}/outlines` | 列出该 session 的 `outline_*`（返回 `{name, mtime}`，所有权校验） |
+| GET | `/api/doc-workspace/file/{filename}` | 读取文件（需完整文件名；无全局列目录接口） |
 | POST | `/api/doc-workspace/save/{filename}` | 保存文件 |
 | DELETE | `/api/doc-workspace/outline/{filename}` | 仅删 outline |
 | DELETE | `/api/doc-workspace/drafts/{session_id}/{yaml_id}` | 按 session+yaml_id 删草稿 |

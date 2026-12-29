@@ -71,6 +71,12 @@ export async function fetchGeneratedFiles(sessionId) {
   return data.files || []
 }
 
+export async function fetchSessionOutlines(sessionId) {
+  const res = await request(`${BASE_URL}/session/${encodeURIComponent(sessionId)}/outlines`)
+  const data = await res.json()
+  return data.files || []
+}
+
 export async function fetchProfile() {
   const res = await request(`${BASE_URL}/profile/`)
   return res.json()

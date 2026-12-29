@@ -1,3 +1,4 @@
+import glob
 import json
 import os
 import re
@@ -1289,12 +1290,54 @@ async def finalize_document_api(request: Request, user_input: FinalizeInput):
 
 # ── Doc workspace file management ────────────────────────────────────────
 #
-# There is intentionally NO "list workspace files" endpoint: file names embed the
-# session id, so a listing would let any caller (guest or user) enumerate every
-# user's outline/draft names. A file is reachable only by its exact name (the
-# /file, /save, /outline and /drafts routes below). The client remembers the
-# names it created and offers an "open by exact name" box; see the frontend
-# YamlOutlineModal.
+# There is intentionally NO global "list workspace files" endpoint: file names
+# embed the session id, so a cross-session listing would let any caller (guest
+# or user) enumerate every user's outline/draft names. A file is reachable by
+# its exact name via the /file, /save, /outline and /drafts routes below, and the
+# client remembers the names it created ("open by exact name" box; see the
+# frontend YamlOutlineModal).
+#
+# The one scoped exception is :func:`list_session_outlines`, surfaced as
+# ``GET /api/session/{session_id}/outlines`` in main.py. It returns only ONE
+# session's outlines and is gated by the same ownership check as the history and
+# generated-files routes, so it never enables cross-user enumeration.
+
+
+_OUTLINE_NAME_RE = re.compile(r"^outline_([A-Za-z0-9_]+)\.yaml$")
+
+
+def list_session_outlines(session_id: str):
+    """Return ``[{"name", "mtime"}]`` for YAML outlines owned by ``session_id``.
+
+    Scans ``DOC_WORKSPACE`` for ``outline_{session_id}_{rand8}.yaml``. Matching is
+    strict: the name must be ``outline_<session_id>_<token>.yaml`` with a single
+    alphanumeric ``token`` segment, so a shorter session id can never match a
+    longer one (``outline_abc_...`` vs ``outline_abcd_...``) and no other
+    session's file leaks in. Read-only; returns ``[]`` for a missing/invalid
+    session id. Ownership/authorization is enforced by the caller.
+    """
+    sid = _sanitize_token(session_id)
+    if not sid:
+        return []
+    prefix = f"outline_{sid}_"
+    results = []
+    for path in glob.glob(os.path.join(DOC_WORKSPACE, f"{prefix}*.yaml")):
+        if os.path.dirname(os.path.realpath(path)) != _DOC_WORKSPACE_REAL:
+            continue
+        name = os.path.basename(path)
+        match = _OUTLINE_NAME_RE.match(name)
+        if not match or not name.startswith(prefix):
+            continue
+        token = name[len(prefix):-len(".yaml")]
+        if not re.fullmatch(r"[A-Za-z0-9]+", token):
+            continue
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            continue
+        results.append({"name": name, "mtime": mtime})
+    results.sort(key=lambda f: f["mtime"], reverse=True)
+    return results
 
 
 @router.get("/api/doc-workspace/file/{filename:path}")

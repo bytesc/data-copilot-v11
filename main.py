@@ -1138,6 +1138,24 @@ def get_session_generated_files(request: Request, session_id: str,
     return JSONResponse(content={"files": files})
 
 
+@app.get("/api/session/{session_id}/outlines")
+def get_session_outlines(request: Request, session_id: str,
+                         principal: Principal = Depends(require_viewer_or_guest)):
+    # Session-scoped listing of the doc-workspace YAML outlines, so the Document
+    # Generation pick step can offer "resume" entries without the user typing a
+    # file name. Unlike the by-exact-name read route (public and non-enumerable),
+    # this returns only ONE session's files and is reachable only with a session
+    # id the caller may read — the same ownership gate as .../history and
+    # .../generated-files. It therefore does not enable cross-session
+    # enumeration (which remains the reason there is no global listing route).
+    if not principal.is_admin:
+        exists, owner = get_session_owner(session_id)
+        if not exists or not _can_read_session(principal, owner):
+            return JSONResponse(status_code=404, content={"error": "Session not found"})
+    files = list_session_outlines(session_id)
+    return JSONResponse(content={"files": files})
+
+
 @app.delete("/api/session/{session_id}")
 def remove_session(request: Request, session_id: str,
                    principal: Principal = Depends(require_viewer)):
@@ -1515,7 +1533,7 @@ from agent.think import router as think_router
 from agent.act import router as act_router
 from agent.observe import router as observe_router
 from agent.action import router as action_router
-from agent.document_generator import router as document_router
+from agent.document_generator import router as document_router, list_session_outlines
 from agent.sys_knowledge_router import router as sys_knowledge_router
 from agent.profile_router import router as profile_router
 from agent.admin_users_router import router as admin_users_router

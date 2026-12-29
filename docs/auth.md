@@ -114,11 +114,11 @@ flowchart LR
 |------|:---------:|:---------:|:-----:|
 | Chat / Agent 流 / 只读查数 | ✅ | ✅ | ✅ |
 | 会话列表 / Web 历史（按 `uid` 归属） | ❌ 401 | 仅自己（不含已删除） | 全部（`include_deleted=true` 时含已删除） |
-| 单会话历史 / Files（按 `session_id`） | 仅 `uid=NULL` 的访客会话 | 仅自己 | 全部 |
+| 单会话历史 / Files / 大纲列表（按 `session_id`） | 仅 `uid=NULL` 的访客会话 | 仅自己 | 全部 |
 | 本人资料 `/api/profile/` | ❌ 401 | ✅ | ✅ |
 | 编辑类（`/api/db-overview/`、`/api/table/*`、`/api/comment-manage/*`、`/upload-csv/`、`/upload-txt/`、`/api/sys-knowledge/*`、`/api/admin/*`） | ❌ 401 | ❌ 403 | ✅ |
 
-- **历史归属**：会话/日志表带 `uid`；游客会话也以 `uid=NULL` 落库。**列表类**（`/api/sessions/`、`/api/web-access-logs/`、删除/恢复）均**需登录**：普通用户只能访问自己的（他人会话返回 `404`）且**看不到已删除的会话**（`include_deleted` 对普通用户无效），admin 看**全部**（是否含已删除由 `include_deleted` 决定，默认 `false` 即不含），游客 `401`。**按 `session_id` 读取单会话**（`/api/session/*/history`、`/api/session/*/generated-files`）**无需登录**：admin 可读任意会话，登录用户只读自己的（他人 `404`），游客只能读 `uid=NULL` 的访客会话（其余 `404`）——因此游客不能枚举历史，但凭已知的随机 `session_id` 可继续自己的对话（见 `main.py` 的 `_can_read_session` 与 `utils/auth.py` 的 `require_viewer_or_guest`）。
+- **历史归属**：会话/日志表带 `uid`；游客会话也以 `uid=NULL` 落库。**列表类**（`/api/sessions/`、`/api/web-access-logs/`、删除/恢复）均**需登录**：普通用户只能访问自己的（他人会话返回 `404`）且**看不到已删除的会话**（`include_deleted` 对普通用户无效），admin 看**全部**（是否含已删除由 `include_deleted` 决定，默认 `false` 即不含），游客 `401`。**按 `session_id` 读取单会话**（`/api/session/*/history`、`/api/session/*/generated-files`、`/api/session/*/outlines`）**无需登录**：admin 可读任意会话，登录用户只读自己的（他人 `404`），游客只能读 `uid=NULL` 的访客会话（其余 `404`）——因此游客不能枚举历史，但凭已知的随机 `session_id` 可继续自己的对话（见 `main.py` 的 `_can_read_session` 与 `utils/auth.py` 的 `require_viewer_or_guest`）。
 - **身份不可切换**：`role` 创建时固定，无改角色接口。
 - **admin 自我保护**：admin **不能删除自己**（`DELETE` 返回 `403`）、**不能停用自己**（`status=disabled` 返回 `403`）。
 
