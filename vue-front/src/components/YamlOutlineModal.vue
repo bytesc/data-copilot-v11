@@ -401,6 +401,19 @@ function forgetFile(name) {
   writeKnownFiles(all)
 }
 
+// Drop a workspace name that no longer exists on the server (the outline YAML
+// is deleted when the report is finalized, or removed manually). Clears it from
+// both the local index and the current list so the pick step stops offering a
+// "ghost" entry whose click returns 404.
+function dropStaleFile(name) {
+  if (!name) return
+  forgetFile(name)
+  availableFiles.value = availableFiles.value.filter(f => !f || f.name !== name)
+}
+
+const STALE_FILE_MESSAGE =
+  'This outline no longer exists (the report was already generated, or the file was deleted).'
+
 async function loadAvailableFiles() {
   loadingFiles.value = true
   const sid = props.sessionId || ''
@@ -411,15 +424,32 @@ async function loadAvailableFiles() {
   // is session-scoped and ownership-gated; a 401/404 just falls back to the
   // local names this browser already recorded.
   let serverList = []
+  let serverOk = false
   if (sid) {
     try {
       serverList = await fetchSessionOutlines(sid)
+      serverOk = true
       for (const f of serverList) {
         if (f && f.name) rememberFile(f.name, f.mtime)
       }
     } catch (_) {
       /* listing unavailable: keep working with the local index */
     }
+  }
+  // When the server list is reachable it is authoritative: locally remembered
+  // names whose file is gone (deleted on finalize / manual delete) are pruned,
+  // so a stale entry never shows up again. Only fall back to the local index
+  // when the listing could not be fetched at all.
+  if (serverOk) {
+    const live = new Set(serverList.map(f => f && f.name).filter(Boolean))
+    for (const f of localList) {
+      if (f && f.name && !live.has(f.name)) forgetFile(f.name)
+    }
+    availableFiles.value = serverList
+      .filter(f => f && f.name)
+      .sort((a, b) => (b.mtime || 0) - (a.mtime || 0))
+    loadingFiles.value = false
+    return
   }
   const merged = new Map()
   for (const f of [...serverList, ...localList]) {
@@ -448,10 +478,14 @@ function parseSectionsFromMd(text) {
 }
 
 async function loadFile(file) {
-  rememberFile(file && file.name)
   try {
-    const res = await fetch(`/api/doc-workspace/file/${file.name}`)
-    if (!res.ok) return false
+    const res = await fetch(`/api/doc-workspace/file/${file.name}`, { silentError: true })
+    if (!res.ok) {
+      dropStaleFile(file && file.name)
+      showErrorToast(STALE_FILE_MESSAGE)
+      return false
+    }
+    rememberFile(file && file.name)
     const data = await res.json()
     yamlContent.value = data.content
 
@@ -615,8 +649,12 @@ async function doEditYaml() {
   if (!file) return
   editYamlFile.value = null
   try {
-    const res = await fetch(`/api/doc-workspace/file/${file.name}`)
-    if (!res.ok) return
+    const res = await fetch(`/api/doc-workspace/file/${file.name}`, { silentError: true })
+    if (!res.ok) {
+      dropStaleFile(file.name)
+      showErrorToast(STALE_FILE_MESSAGE)
+      return
+    }
     const data = await res.json()
     const base = file.name.replace(/^outline_/, '').replace(/\.yaml$/, '')
     const idx = base.lastIndexOf('_')
@@ -633,8 +671,12 @@ async function doEditYaml() {
 
 async function sendYamlToChat(file) {
   try {
-    const res = await fetch(`/api/doc-workspace/file/${file.name}`)
-    if (!res.ok) return
+    const res = await fetch(`/api/doc-workspace/file/${file.name}`, { silentError: true })
+    if (!res.ok) {
+      dropStaleFile(file.name)
+      showErrorToast(STALE_FILE_MESSAGE)
+      return
+    }
     const data = await res.json()
     const promptRes = await fetch('/api/generate-document/yaml-to-prompt/', {
       method: 'POST',
@@ -653,11 +695,14 @@ function confirmEditOutline(file) {
 
 async function viewYaml(file) {
   try {
-    const res = await fetch(`/api/doc-workspace/file/${file.name}`)
+    const res = await fetch(`/api/doc-workspace/file/${file.name}`, { silentError: true })
     if (res.ok) {
       const data = await res.json()
       yamlViewContent.value = data.content
       viewYamlFile.value = file
+    } else {
+      dropStaleFile(file && file.name)
+      showErrorToast(STALE_FILE_MESSAGE)
     }
   } catch {}
 }
@@ -847,6 +892,14 @@ async function finalizeDoc() {
         finalDownloadMd.value = event.download_url_md || ''
         finalDownloadDocx.value = event.download_url_docx || ''
         finalDownloadPdf.value = event.download_url_pdf || ''
+        // The server deleted the intermediate outline + draft files for this
+        // yaml_base once the report was generated, so drop the outline name from
+        // this browser's index too; otherwise the pick step keeps offering an
+        // entry whose click 404s (the file is gone).
+        const base = String(yamlBase.value || '')
+          .replace(/^outline_/, '')
+          .replace(/\.yaml$/, '')
+        if (base) dropStaleFile(`outline_${base}.yaml`)
         emit('files-updated', {
           id: Date.now(),
           title: event.title || 'Document',
