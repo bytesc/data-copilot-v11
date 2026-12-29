@@ -321,6 +321,10 @@ const isBusy = computed(() => generatingDraft.value || finalizing.value || gener
 watch(isBusy, (v) => emit('running', v))
 
 const sectionCount = computed(() => {
+  try {
+    const parsed = jsyaml.load(yamlContent.value)
+    if (parsed && Array.isArray(parsed.sections)) return parsed.sections.length
+  } catch {}
   const m = yamlContent.value.match(/^  - heading:/gm)
   return m ? m.length : 0
 })
@@ -510,8 +514,14 @@ async function loadFile(file) {
     } catch {}
 
     // 2. Try individual section files
+    // The outline (not the surviving draft files) tells us how many sections a
+    // full document has. Using the file count here made a partially generated
+    // draft look complete: with 5 of 10 sections saved, `totalSections` became
+    // 6, so the flow finished after the 5th section instead of continuing.
+    const outlineTotal = sectionCount.value
+    const scanLimit = outlineTotal > 0 ? outlineTotal : 100
     const sectionFiles = []
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < scanLimit; i++) {
       const name = `draft_${base}_s${String(i).padStart(2, '0')}.md`
       try {
         const secRes = await fetch(`/api/doc-workspace/file/${name}`, { silentError: true })
@@ -531,7 +541,7 @@ async function loadFile(file) {
       const last = sectionFiles.pop()
       confirmedSections.value = sectionFiles
       currentSectionIndex.value = sectionFiles.length
-      totalSections.value = sectionFiles.length + 1
+      totalSections.value = outlineTotal > 0 ? outlineTotal : sectionFiles.length + 1
       currentSectionDone.value = true
       currentSectionHeading.value = last.heading
       currentSectionEdit.value = last.content
@@ -799,6 +809,10 @@ async function generateNextSection() {
     session_id: props.sessionId,
     section_index: currentSectionIndex.value,
     yaml_base: yamlBase.value,
+    confirmed_sections: confirmedSections.value.map(s => ({
+      heading: s.heading,
+      content: s.content,
+    })),
   }
 
   try {
