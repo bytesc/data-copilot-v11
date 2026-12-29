@@ -5,11 +5,11 @@
       <template v-if="step === 'pick'">
         <div class="modal-header">
           <h3>Document Generation</h3>
-          <p class="modal-subtitle">Resume from a saved draft or start fresh.</p>
+          <p class="modal-subtitle">Resume a draft this browser created, open one by its exact name, or start fresh.</p>
           <button class="close-btn" @click="onClose" title="Close">✕</button>
         </div>
         <div class="modal-body pick-body">
-          <div v-if="availableFiles.length === 0 && !loadingFiles" class="empty-text">No saved files found.</div>
+          <div v-if="availableFiles.length === 0 && !loadingFiles" class="empty-text">No outline was created in this browser yet.</div>
           <div v-if="loadingFiles" class="loading-text">Checking saved files...</div>
           <div v-else-if="availableFiles.length > 0">
             <h4 class="pick-section-title">Resume from saved:</h4>
@@ -33,6 +33,20 @@
                 <button class="pick-delete" @click.stop="confirmDelete(f)" title="Delete">✕</button>
               </div>
             </div>
+          </div>
+          <div class="open-by-name">
+            <label class="open-by-name-label">Open by exact file name:</label>
+            <div class="open-by-name-row">
+              <input
+                class="open-by-name-input"
+                v-model="openByName"
+                spellcheck="false"
+                placeholder="outline_<session>_<id>.yaml"
+                @keyup.enter="openByNameSubmit"
+              />
+              <button class="btn btn-secondary" @click="openByNameSubmit">Open</button>
+            </div>
+            <div v-if="openByNameError" class="parse-error">{{ openByNameError }}</div>
           </div>
           <button class="btn btn-primary start-fresh-btn" @click="startFresh">Start Fresh</button>
         </div>
@@ -356,19 +370,78 @@ function formatTime(ts) {
   return new Date(ts * 1000).toLocaleString()
 }
 
-async function fetchAvailableFiles() {
-  loadingFiles.value = true
+// Outline files are discovered from THIS browser's own memory, keyed by the
+// current session id. The server has no "list workspace files" endpoint (file
+// names embed the session id), so we remember the names we generated/saved and
+// offer an "open by exact name" box for anything else; opening by exact name
+// works from any browser.
+const KNOWN_FILES_KEY = 'data-copilot-doc-workspace-files'
+
+function readKnownFiles() {
   try {
-    const res = await fetch('/api/doc-workspace/files/')
-    if (res.ok) {
-      const data = await res.json()
-      const sid = props.sessionId
-      availableFiles.value = (data.files || [])
-        .filter(f => f.name.startsWith(`outline_${sid}_`))
-        .sort((a, b) => (b.mtime || 0) - (a.mtime || 0))
-    }
-  } catch {}
+    const all = JSON.parse(localStorage.getItem(KNOWN_FILES_KEY) || '{}')
+    return all && typeof all === 'object' && !Array.isArray(all) ? all : {}
+  } catch (_) {
+    return {}
+  }
+}
+
+function writeKnownFiles(all) {
+  try {
+    localStorage.setItem(KNOWN_FILES_KEY, JSON.stringify(all))
+  } catch (_) {
+    /* storage unavailable: keep working, just without recall */
+  }
+}
+
+function rememberFile(name) {
+  if (!name) return
+  const sid = props.sessionId || ''
+  const all = readKnownFiles()
+  const list = Array.isArray(all[sid]) ? all[sid] : []
+  all[sid] = [
+    { name, mtime: Math.floor(Date.now() / 1000) },
+    ...list.filter(f => f && f.name !== name),
+  ]
+  writeKnownFiles(all)
+}
+
+function forgetFile(name) {
+  const sid = props.sessionId || ''
+  const all = readKnownFiles()
+  const list = Array.isArray(all[sid]) ? all[sid] : []
+  all[sid] = list.filter(f => f && f.name !== name)
+  writeKnownFiles(all)
+}
+
+function loadAvailableFiles() {
+  loadingFiles.value = true
+  const sid = props.sessionId || ''
+  const all = readKnownFiles()
+  const list = Array.isArray(all[sid]) ? all[sid] : []
+  availableFiles.value = list
+    .filter(f => f && f.name)
+    .slice()
+    .sort((a, b) => (b.mtime || 0) - (a.mtime || 0))
   loadingFiles.value = false
+}
+
+const openByName = ref('')
+const openByNameError = ref('')
+
+function openByNameSubmit() {
+  openByNameError.value = ''
+  const name = (openByName.value || '').trim()
+  // Accept only a plain outline file name: no path, no glob, no other extension.
+  // (The server rejects those too; this is just a clear client-side message.)
+  if (!/^outline_[A-Za-z0-9_-]+\.yaml$/.test(name)) {
+    openByNameError.value = 'Enter a valid outline name, e.g. outline_<session>_<id>.yaml'
+    return
+  }
+  openByName.value = ''
+  loadFile({ name }).then((ok) => {
+    if (ok === false) openByNameError.value = `File not found: ${name}`
+  })
 }
 
 function parseSectionsFromMd(text) {
@@ -389,9 +462,10 @@ function parseSectionsFromMd(text) {
 }
 
 async function loadFile(file) {
+  rememberFile(file && file.name)
   try {
     const res = await fetch(`/api/doc-workspace/file/${file.name}`)
-    if (!res.ok) return
+    if (!res.ok) return false
     const data = await res.json()
     yamlContent.value = data.content
 
@@ -410,7 +484,7 @@ async function loadFile(file) {
           step.value = 'review'
           await nextTick()
           if (finalTextarea.value) finalTextarea.value.focus()
-          return
+          return true
         }
       }
     } catch {}
@@ -444,14 +518,17 @@ async function loadFile(file) {
       step.value = 'sections'
       await nextTick()
       if (sectionTextarea.value) sectionTextarea.value.focus()
-      return
+      return true
     }
 
     // 3. Nothing found — start from YAML
     step.value = 'yaml'
     await nextTick()
     if (yamlTextarea.value) yamlTextarea.value.focus()
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 
 function startFresh() {
@@ -467,7 +544,7 @@ function startFresh() {
 function backToPick() {
   step.value = 'pick'
   editorMode.value = 'code'
-  fetchAvailableFiles()
+  loadAvailableFiles()
 }
 
 function switchToCode() {
@@ -517,6 +594,7 @@ async function saveYaml() {
     })
     if (res.ok) {
       saveMsg.value = 'Saved'
+      rememberFile(`outline_${yamlBase.value}.yaml`)
     } else {
       saveMsg.value = 'Save failed'
     }
@@ -611,6 +689,7 @@ async function doDelete() {
   try {
     await fetch(`/api/doc-workspace/outline/${file.name}`, { method: 'DELETE' })
     availableFiles.value = availableFiles.value.filter(f => f.name !== file.name)
+    forgetFile(file.name)
   } catch {}
 }
 
@@ -646,6 +725,9 @@ async function generateYamlOutline() {
           const base = event.yaml_base || ''
           const sid = props.sessionId
           yamlBase.value = sid ? `${sid}_${base}` : base
+          // The server wrote outline_<yamlBase>.yaml; remember it so the pick
+          // step can offer it again (there is no server-side listing).
+          if (yamlBase.value) rememberFile(`outline_${yamlBase.value}.yaml`)
         } else if (event.type === 'error') {
           yamlContent.value = `# Error: ${event.content || 'Failed to generate YAML outline'}`
           streamingYaml.value = ''
@@ -839,7 +921,7 @@ function onKeydown(e) {
 }
 
 onMounted(() => {
-  fetchAvailableFiles()
+  loadAvailableFiles()
   window.addEventListener('keydown', onKeydown)
 })
 
@@ -925,6 +1007,11 @@ onUnmounted(() => {
 .btn-sm { padding: 4px 12px; font-size: 12px; }
 .yaml-viewer-body { min-height: 300px; }
 .start-fresh-btn { align-self: center; margin-top: 12px; padding: 10px 24px; font-size: 14px; }
+.open-by-name { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.open-by-name-label { display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+.open-by-name-row { display: flex; align-items: center; gap: 8px; }
+.open-by-name-input { flex: 1; min-width: 0; padding: 8px 10px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); color: var(--text-primary); font-family: monospace; font-size: 13px; }
+.open-by-name-input:focus { outline: none; border-color: var(--accent-blue); }
 .confirm-overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 10; border-radius: var(--radius); }
 .confirm-dialog { background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: var(--radius); padding: 24px; box-shadow: 0 4px 16px rgba(0,0,0,0.3); }
 .confirm-dialog:not(.yaml-viewer) { max-width: 400px; }

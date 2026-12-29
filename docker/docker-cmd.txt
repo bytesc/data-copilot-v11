@@ -12,8 +12,14 @@
 # 前端不直连 authserver：nginx 把 /auth/ 反代到 backend，backend 再透明转发给 authserver。
 # ============================================================
 # Docker 用「项目 config」，example 只是给人看的：
-#   Docker 镜像用的是 config/config.yaml 与 authserver/auth_config.yaml（由 Dockerfile 的
-#   COPY . . / COPY authserver/ . 直接带入镜像）；代码不会复制任何 *.example.yaml。
+#   Docker 镜像用的是 config/config.yaml 与 authserver/auth_config.yaml（auth 镜像由
+#   Dockerfile.auth 的 COPY authserver/ . 带入）；代码不会复制任何 *.example.yaml。
+#   后端镜像由 Dockerfile.backend 只显式拷贝运行时需要的目录（config/ agent/ utils/
+#   data_access/ mcpserver/ assets/ + main.py），因此镜像内不含 authserver/
+#   （JWT 私钥 + auth 库 DSN）、token_proxy/、front.py。
+#   敏感文件（authserver/keys、token_proxy/keys、*_service_token.txt、
+#   auth_smtp_password.txt、agent/utils/llm_access/*.txt）由 .dockerignore 排除，
+#   改为运行期 bind mount 提供（见 docker-compose.backend.yml / auth.yml）。
 #   Docker 是备用方式，不要求开箱即用：运行前请先按下面的参考示例改好这两份配置，再 --build。
 #   参考示例（只读，不会被代码读取）：
 #     config/config.docker.example.yaml          — 后端 Docker 场景（库地址用宿主发布端口）
@@ -75,6 +81,9 @@
 #   b) 准备共享凭证（两文件内容一致，均已在 .gitignore 中；必须在首次 up 前放置，
 #      否则容器启动会报 bind source path does not exist —— 凭证以 create_host_path:false 挂载）：
 #      根目录 auth_service_token.txt 与 authserver/auth_service_token.txt
+#      以及 authserver/auth_smtp_password.txt（邮箱验证用；未启用可放空文件）
+#   c) 后端会只读挂载 agent/utils/llm_access/（内含 api_key_*.txt 真实 LLM 密钥）；
+#      该目录已随源码存在，确保其中放好模型所需的 key 文件即可。
 
 # 1) 启动 3 个数据库（各自独立，先起库；各自项目名便于管理）
 docker compose -f docker/docker-compose.querydb.yml -p dc-querydb up -d

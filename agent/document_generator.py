@@ -1288,21 +1288,13 @@ async def finalize_document_api(request: Request, user_input: FinalizeInput):
 
 
 # ── Doc workspace file management ────────────────────────────────────────
-
-
-@router.get("/api/doc-workspace/files/")
-def list_workspace_files():
-    try:
-        files = os.listdir(DOC_WORKSPACE)
-        yaml_files = sorted([f for f in files if f.endswith(".yaml")], reverse=True)
-        result = []
-        for f in yaml_files:
-            path = os.path.join(DOC_WORKSPACE, f)
-            mtime = os.path.getmtime(path)
-            result.append({"name": f, "type": "yaml", "mtime": mtime})
-        return JSONResponse(content={"files": result})
-    except Exception as e:
-        return JSONResponse(content={"files": [], "error": str(e)})
+#
+# There is intentionally NO "list workspace files" endpoint: file names embed the
+# session id, so a listing would let any caller (guest or user) enumerate every
+# user's outline/draft names. A file is reachable only by its exact name (the
+# /file, /save, /outline and /drafts routes below). The client remembers the
+# names it created and offers an "open by exact name" box; see the frontend
+# YamlOutlineModal.
 
 
 @router.get("/api/doc-workspace/file/{filename:path}")

@@ -3,10 +3,10 @@
 # ----------------------------------------------------------------------------
 # This file is a REFERENCE TEMPLATE only - no code reads it. To use it, copy it
 # over config/config.yaml (the real config the backend image is built with):
-# Dockerfile.backend packages the repository as-is (COPY . .), so it uses the
-# config/config.yaml present in the build context. Build-time rewrites happen on
-# the copy inside the image only, so your local config/config.yaml is never
-# modified.
+# Dockerfile.backend copies the config/ directory into the image explicitly, so
+# it uses the config/config.yaml present in the build context. Build-time
+# rewrites happen on the copy inside the image only, so your local
+# config/config.yaml is never modified.
 #
 # Database DSNs point at the host-published ports of the standalone DB containers
 # (querydb 3307 / sysdb 3308) and use `localhost`; at build time the Dockerfile
@@ -71,9 +71,10 @@ enable_auth: true
 # allow_guest - true (default): unauthenticated visitors may CHAT/query as guests.
 #                false: force login - every chat/query/upload API requires a valid
 #                token (guests get 401 / are redirected to /login). Only the SPA
-#                bootstrap and doc-workspace READ endpoints stay public:
-#                /api/config, /api/models/ and /api/doc-workspace/files|file/ (the
-#                doc-workspace save/outline/drafts routes stay login-gated).
+#                bootstrap and the doc-workspace READ-by-exact-name endpoint stay
+#                public: /api/config, /api/models/ and /api/doc-workspace/file/*
+#                (there is NO list endpoint; the doc-workspace save/outline/drafts
+#                routes stay login-gated).
 # Ignored when enable_auth is false (everyone is a guest in that mode).
 allow_guest: true
 auth:

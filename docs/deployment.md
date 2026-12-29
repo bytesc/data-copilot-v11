@@ -17,7 +17,7 @@
 > `backend`；`backend` 再把 `/auth/*` 透明转发给 `authserver`（见 `main.py` 的 `proxy_auth` 路由）。
 > 因此 `authserver` 不直连前端容器，只被 `backend` 访问。
 
-**前置**：模型密钥放到 `agent/utils/llm_access/<key_file>`（默认 `api_key_openai.txt`）；Docker 部署需在 `build` 前就位。
+**前置**：模型密钥放到 `agent/utils/llm_access/<key_file>`（默认 `api_key_openai.txt`）。Docker 部署下该目录**不打进镜像**（见 `.dockerignore`），而是由 `docker-compose.backend.yml` 只读挂载，因此密钥在容器 `up` 前就位即可（无需为了改密钥重建镜像）。
 
 > **鉴权**：项目使用独立 **authserver** 签发非对称（RS256）token。它存敏感身份信息
 > （用户名/邮箱/口令），主后端只持公钥验签；用户一般信息（性别/生日/描述）存主后端系统库
@@ -63,9 +63,14 @@
 ## Docker 配置文件
 
 Docker 是**备用部署方式**，不要求开箱即用：Docker 镜像用的就是项目里的
-`config/config.yaml` 与 `authserver/auth_config.yaml`（由 `Dockerfile` 的 `COPY . .` / `COPY authserver/ .`
-直接带入镜像，代码**不会**复制任何 `*.example.yaml`）。**运行 Docker 前，请先按下面的“参考示例”
-改好这两份配置**，再 `--build`。
+`config/config.yaml` 与 `authserver/auth_config.yaml`（auth 镜像由 `Dockerfile.auth` 的 `COPY authserver/ .`
+带入；后端镜像由 `Dockerfile.backend` 只拷贝运行时目录 `config/ agent/ utils/ data_access/ mcpserver/ assets/`
+与 `main.py`，不含 `authserver/`、`token_proxy/`、`front.py`，代码**不会**复制任何 `*.example.yaml`）。
+**运行 Docker 前，请先按下面的“参考示例”改好这两份配置**，再 `--build`。
+
+> 敏感文件不打进任何镜像（见 `.dockerignore`），由运行期只读挂载提供：`authserver/keys`（RS256 私钥）、
+> `token_proxy/keys`、`*_service_token.txt`、`authserver/auth_smtp_password.txt`、
+> `agent/utils/llm_access/*.txt`（LLM 密钥）。即在源码目录里也存在这些文件，但它们不会出现在镜像层里。
 
 > `*.example.yaml` 只是**给人看的模板**，永远不会被代码复制或读取：
 > - `config/config.example.yaml`、`authserver/auth_config.docker.example.yaml`（后者是 Docker 场景的参考）
@@ -206,7 +211,7 @@ mysql_sys: "mysql+pymysql://root:<密码>@localhost:3308/data_copilot_v11_land_s
 连本机 docker 库：`<host>:<端口>` 写 `localhost:<宿主发布端口>`（querydb=3307、sysdb=3308；构建时 `localhost` 换成 `host.docker.internal`，端口照抄）；连外部库写真实地址。
 
 > 代码执行沙箱的资源上限、文件访问与网络白名单在 **`config/sandbox.yaml`**（与 `config.yaml` 分离，随
-> 镜像 `COPY . .` 一并打包，由 `config/sandbox_config.py` 加载）。改该文件同样需 `--build` 重建后端镜像。
+> 镜像的 `config/` 目录一并打包，由 `config/sandbox_config.py` 加载）。改该文件同样需 `--build` 重建后端镜像。
 > Docker 下沙箱网络白名单会自动追加只读库主机（改写后的 `host.docker.internal`）及其端口，无需手改。
 
 ```bash
@@ -426,6 +431,6 @@ mysql -u root -p -e "CREATE USER IF NOT EXISTS 'readonly'@'%' IDENTIFIED BY '123
 | authserver 连不上鉴权库 | 确认 authdb 容器已起且 3309 已发布；`authserver/auth_config.yaml` 的 `auth_mysql` 端口写 3309；authserver 容器能解析 `host.docker.internal` |
 | authserver 启动报 `Unknown database` | 正常情况下 authserver 会**自动建库**；仅当该账号无 `CREATE DATABASE` 权限时才需手动 `CREATE DATABASE IF NOT EXISTS data_copilot_v11_land_auth DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`（Docker 由 `docker-init.authdb.sql` 建） |
 | authserver 退出 / 复用旧 admin 口令 | 删掉 `authserver/keys/` 会换密钥（旧 token 全失效）；忘记 admin 口令可清空 `auth_user` 表后重启，按 `bootstrap_admin` 重建 |
-| LLM 调用鉴权失败 | 缺少 `agent/utils/llm_access/<key_file>`；补上后重建镜像（Docker）或重启后端 |
+| LLM 调用鉴权失败 | 缺少 `agent/utils/llm_access/<key_file>`；该目录是只读挂载，补上后**重启/重建容器**即可（Docker 无需 `--build` 重建镜像），非 Docker 场景重启后端 |
 | 改了示例 config 后容器行为未变 | 容器用的是构建时打包的示例 config，需 `docker compose -f docker/docker-compose.backend.yml -p dc-backend up -d --build` 重建后端镜像 |
 | 街景/静态地图截图失败 | 后端镜像 `playwright install` 有 120s 超时，超时被跳过（构建日志有 WARNING），该功能运行时不可用；另需沙箱资源够用（`config/sandbox.yaml` 的 `code_exec.max_memory_mb` / `max_processes`），过小会导致 Chromium 启动即被 `TargetClosedError` 杀掉 |

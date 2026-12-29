@@ -17,6 +17,9 @@ services:
       # 静态文件目录固定为 tmp_imgs，前后端共享
       - ../tmp_imgs:/app/tmp_imgs
       - ../doc_workspace:/app/doc_workspace
+      # LLM API 密钥不进镜像（见 .dockerignore）：只读挂载密钥目录，
+      # 运行时会用到 agent/utils/llm_access/api_key_*.txt。
+      - ../agent/utils/llm_access:/app/agent/utils/llm_access:ro
       # 与 authserver 共享的内部凭证（gitignored，需先在宿主机放置）。
       # create_host_path: false —— 文件缺失时 up 直接报错（bind source path does
       # not exist），而不是像默认行为那样在宿主机静默创建一个同名目录（那会导致

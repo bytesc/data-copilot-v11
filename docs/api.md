@@ -705,22 +705,15 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 ### 文档工作区
 
-> 下面两个 **GET** 读取接口与静态文件接口 `GET /tmp_imgs/{filename}` 一致：**不鉴权**，即使
-> `allow_guest=false` 也可匿名访问（工作区文件名随机不可猜，且只读）。其余写接口
+> 唯一的 **GET** 读取接口 `GET /api/doc-workspace/file/{filename}` 与静态文件接口
+> `GET /tmp_imgs/{filename}` 一致：**不鉴权**，即使 `allow_guest=false` 也可匿名访问，
+> 但只有给出**完整文件名**才能读到（不提供列目录接口，无法枚举）。其余写接口
 > （`save`/`outline`/`drafts`）仍受 `allow_guest=false` 的强制登录限制。
-
-#### GET `/api/doc-workspace/files/`
-
-列出 `doc_workspace/` 目录下的 YAML 文件（每项为对象，按文件名倒序）。**不鉴权**（同 `/tmp_imgs`）。
-
-**响应** `200`
-```json
-{ "files": [{"name": "outline_xxx.yaml", "type": "yaml", "mtime": 1735700000.0}] }
-```
 
 #### GET `/api/doc-workspace/file/{filename}`
 
 读取工作区文件内容。`filename` 禁止包含 `../` 或 `/`。**不鉴权**（同 `/tmp_imgs`）。
+没有“列出工作区文件”的接口：文件名由客户端自己记录，或通过“按精确文件名打开”输入框提供。
 
 #### POST `/api/doc-workspace/save/{filename}`
 
@@ -1109,8 +1102,8 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 | 编辑类（db-overview、删表、导出、注释、上传、`/api/sys-knowledge/*`、`/api/admin/*`） | ❌ | ❌ | ✅ |
 
 > **`allow_guest=false`（强制登录）**：上表「匿名」列的能力全部变为需要登录——chat/查询/上传一律返回
-> `401`（`code: login_required`），仅 `/api/config`、`/api/models/` 以及文档工作区**读取**接口
-> `/api/doc-workspace/files/`、`/api/doc-workspace/file/*`（与 `GET /tmp_imgs/{filename}` 一致，不鉴权）
+> `401`（`code: login_required`），仅 `/api/config`、`/api/models/` 以及文档工作区**按精确文件名读取**接口
+> `/api/doc-workspace/file/*`（与 `GET /tmp_imgs/{filename}` 一致，不鉴权但不可枚举）
 > 保持公开；前端守卫会把未登录用户重定向到 `/login`。
 
 > 编辑类接口的前缀清单（`utils/auth.py` 的 `_EDIT_PATH_PREFIXES`）由中间件统一强制 admin；

@@ -53,10 +53,11 @@ Conversation History:
 
 ### 1. 弹窗打开（恢复面板）
 
-```
-GET /api/doc-workspace/files/
-```
-返回 `doc_workspace/` 下所有 `.yaml` 文件。
+后端**没有**“列出工作区文件”的接口：文件名内嵌 session id，列目录会把全部用户的大纲/草稿名暴露给
+任意调用方。恢复列表来自**浏览器本地记忆**：本机把本会话生成/保存过的 `outline_*` 文件名记在
+`localStorage`（键 `data-copilot-doc-workspace-files`，按 `session_id` 分组），弹窗打开时只展示这些；
+跨浏览器/跨设备时改用面板里的“按精确文件名打开”输入框，填入完整名（如
+`outline_{session_id}_{base}.yaml`）即可读取。
 
 ### 2. 恢复（Continue 按钮触发）
 
@@ -171,8 +172,7 @@ SSE: `finalize: done { download_url_md/docx/pdf }`
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/api/doc-workspace/files/` | 列出 outline YAML |
-| GET | `/api/doc-workspace/file/{filename}` | 读取文件 |
+| GET | `/api/doc-workspace/file/{filename}` | 读取文件（需完整文件名；无列目录接口） |
 | POST | `/api/doc-workspace/save/{filename}` | 保存文件 |
 | DELETE | `/api/doc-workspace/outline/{filename}` | 仅删 outline |
 | DELETE | `/api/doc-workspace/drafts/{session_id}/{yaml_id}` | 按 session+yaml_id 删草稿 |

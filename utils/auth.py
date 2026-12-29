@@ -491,15 +491,15 @@ def is_edit_path(path: str) -> bool:
 
 # Paths that stay reachable without a token even when ``allow_guest`` is false.
 # ``/api/config`` and ``/api/models/`` stay public so the SPA can boot and show
-# the login screen. The two doc-workspace READ endpoints mirror the
-# unauthenticated static ``/tmp_imgs/`` file serving: they expose only
-# random-named outline/draft files and never write access, so they are exempt
-# from the login gate as well. Only the GET routes are listed here;
-# ``save``/``outline``/``drafts`` stay login-gated.
+# the login screen. The doc-workspace READ endpoint mirrors the unauthenticated
+# static ``/tmp_imgs/`` file serving: it exposes one file only when its EXACT
+# name is supplied (the client remembers the names it created), so it never
+# enables enumeration and never writes. There is no "list workspace files"
+# endpoint by design, so names cannot be enumerated. Only the GET route is
+# listed here; ``save``/``outline``/``drafts`` stay login-gated.
 _PUBLIC_API_PREFIXES = (
     "/api/config",
     "/api/models/",
-    "/api/doc-workspace/files/",
     "/api/doc-workspace/file/",
 )
 
@@ -509,8 +509,8 @@ def is_login_gated_path(path: str) -> bool:
 
     Covers the chat/query API and uploads; the paths in ``_PUBLIC_API_PREFIXES``
     stay public: ``/api/config`` and ``/api/models/`` so the frontend can render
-    and decide to redirect to /login, and the doc-workspace read endpoints which
-    mirror the unauthenticated ``/tmp_imgs/`` static file serving.
+    and decide to redirect to /login, and the doc-workspace read-by-exact-name
+    endpoint which mirrors the unauthenticated ``/tmp_imgs/`` static file serving.
     """
     if path.startswith(_PUBLIC_API_PREFIXES):
         return False
