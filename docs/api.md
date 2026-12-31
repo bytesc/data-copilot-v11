@@ -1072,7 +1072,7 @@ data: {"phase":"act","sub_phase":"generate_document","type":"done","content":"<f
 
 > `total_tokens`/`last_24h_tokens` 是**只读聚合字段**，取自系统库 `llm_log`（按 `uid` 汇总 `total_tokens`；`last_24h_tokens` 为滚动窗口，取当前时刻**往前 24 小时**的记录，非自然日、不按 00:00 归零），不写入 `user_profile`。
 > 另附 `token_limit`（本人**存储的**限额，可为 `null`＝未设置）与 `token_limit_effective`（**实际生效**的限额：本人 `token_limit` 已设置则用它，否则取 config `llm_token_limit_default`；`0`＝不限）。本人仅可**查看**。
-> 对应的库列 `user_profile.token_limit`（`INT NULL`；`NULL`＝用 config 默认，`0`＝不限），由迁移自动补建。
+> 对应的库列 `user_profile.token_limit`（`INT NULL`；`NULL`＝用 config 默认，`0`＝不限）。
 
 ### 用户管理（主后端，需 **admin**；聚合 authserver + `user_profile`）
 

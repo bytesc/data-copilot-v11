@@ -6,7 +6,6 @@ from sqlalchemy.dialects.mysql import LONGTEXT
 
 from data_access.sys_db_conn import sys_engine
 from utils.request_context import get_current_uid
-from utils.db_schema import ensure_column
 
 metadata = MetaData()
 
@@ -28,10 +27,6 @@ session_operation_log = Table(
 
 def create_session_log_table():
     metadata.create_all(sys_engine)
-    ensure_column(sys_engine, "session_operation_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
-    ensure_column(sys_engine, "session_operation_log", "question", "LONGTEXT COMMENT 'question'")
-    ensure_column(sys_engine, "session_operation_log", "ans", "LONGTEXT COMMENT 'ans'")
-    ensure_column(sys_engine, "session_operation_log", "code", "LONGTEXT COMMENT 'code'")
 
 
 def record_session_operation(

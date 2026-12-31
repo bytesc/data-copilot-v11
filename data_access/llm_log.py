@@ -8,7 +8,6 @@ from sqlalchemy.dialects.mysql import LONGTEXT
 
 from config.get_config import config_data
 from data_access.sys_db_conn import sys_engine
-from utils.db_schema import ensure_column
 from utils.request_context import get_current_uid
 
 
@@ -30,49 +29,18 @@ llm_log = Table(
     Column("created_at", DateTime, index=True, comment="记录时间"),
 )
 
-# Index on created_at (auto name "ix_llm_log_created_at") so the rolling-window
-# token sum for the token-limit feature does not full-scan this large LONGTEXT
-# table.
-_CREATED_AT_INDEX = "ix_llm_log_created_at"
-
 
 def create_llm_log_table():
     if sys_engine is None:
         return
     metadata.create_all(sys_engine)
-    ensure_column(sys_engine, "llm_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
-    _ensure_created_at_index()
-
-
-def _ensure_created_at_index():
-    """Add the created_at index to an already-existing llm_log table.
-
-    ``metadata.create_all`` only creates the index on a fresh table; it does not
-    alter a table that already exists, so deploy the index explicitly. Idempotent.
-    """
-    import pymysql
-    url = sys_engine.url
-    try:
-        conn = pymysql.connect(
-            host=url.host, port=url.port, user=url.username,
-            password=url.password, database=url.database
-        )
-        cursor = conn.cursor()
-        cursor.execute(f"SHOW INDEX FROM llm_log WHERE Key_name = '{_CREATED_AT_INDEX}'")
-        if cursor.fetchone() is None:
-            cursor.execute(f"ALTER TABLE llm_log ADD INDEX {_CREATED_AT_INDEX} (created_at)")
-        conn.commit()
-        conn.close()
-    except Exception as e:
-        print(f"[WARNING] Failed to ensure index on llm_log.created_at: {e}")
 
 
 def get_session_token_totals(session_ids):
     """Return {session_id: {"prompt_tokens", "completion_tokens", "total_tokens"}}.
 
     Aggregates the real LLM usage recorded per call in ``llm_log`` for the given
-    sessions, used to show accurate token counts in the History page instead of
-    the character-length estimate stored in ``observe_session_log.total_tokens``.
+    sessions, used to show accurate token counts in the History page.
     Best-effort: returns ``{}`` when the table/engine is unavailable.
     """
     session_ids = [s for s in (session_ids or []) if s]

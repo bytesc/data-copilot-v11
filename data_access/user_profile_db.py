@@ -23,7 +23,6 @@ from sqlalchemy import (
 from sqlalchemy.dialects.mysql import LONGTEXT
 
 from data_access.sys_db_conn import sys_engine
-from utils.db_schema import ensure_column
 
 metadata = MetaData()
 
@@ -52,11 +51,6 @@ def create_user_profile_table():
     if sys_engine is None:
         return
     metadata.create_all(sys_engine)
-    # Existing deployments predate the token_limit column; add it idempotently.
-    ensure_column(
-        sys_engine, "user_profile", "token_limit",
-        "INT NULL COMMENT 'near-24h token limit; NULL=config default, 0=unlimited'",
-    )
 
 
 def _serialize(row):

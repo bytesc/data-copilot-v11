@@ -8,7 +8,6 @@ from sqlalchemy.dialects.mysql import LONGTEXT
 
 from config.get_config import config_data
 from data_access.sys_db_conn import sys_engine
-from utils.db_schema import ensure_column
 from utils.request_context import get_current_uid
 
 
@@ -34,7 +33,6 @@ def create_web_access_log_table():
     if sys_engine is None:
         return
     metadata.create_all(sys_engine)
-    ensure_column(sys_engine, "web_access_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
 
 
 def record_web_access(session_id=None, access_type="", query="", urls=None,

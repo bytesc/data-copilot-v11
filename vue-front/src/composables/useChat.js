@@ -878,16 +878,7 @@ function historyToText(history) {
 
   function getBlackboard(history) {
     const entry = (history || []).find(e => e.type === 'blackboard')
-    const regions = { ...(entry?.regions || {}) }
-    // Backward compatibility: older persisted histories stored the generated
-    // images region under the misspelled key "rencent_generated_images" (or the
-    // even older "images"). Normalize it to the current key so consumers only
-    // need to read "recent_generated_images".
-    if (regions.recent_generated_images == null) {
-      const legacy = regions.rencent_generated_images ?? regions.images
-      if (legacy != null) regions.recent_generated_images = legacy
-    }
-    return regions
+    return { ...(entry?.regions || {}) }
   }
 
   function rebuildMessagesFromHistory(history) {
@@ -978,8 +969,6 @@ function historyToText(history) {
         display_content: entry.display_content,
         collapsed: !ASK_ACTIONS.has(entry.action),
       })
-    } else if (entryType === 'document') {
-      addMessage('assistant', 'document', { content: entry.content })
     }
   }
 

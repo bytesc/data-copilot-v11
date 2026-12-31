@@ -7,7 +7,6 @@ import json
 
 from data_access.sys_db_conn import sys_engine
 from config.get_config import config_data
-from utils.db_schema import ensure_column
 from utils.request_context import get_current_uid
 
 metadata = MetaData()
@@ -27,7 +26,6 @@ report_generation_log = Table(
 
 def create_report_log_table():
     metadata.create_all(sys_engine)
-    ensure_column(sys_engine, "report_generation_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
 
 
 def record_report_generation(session_id, file_name, chat_history="", outline="", full_text=""):

@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS `observe_session_log` (
   `created_at` DATETIME COMMENT '创建时间',
   `updated_at` DATETIME COMMENT '更新时间',
   PRIMARY KEY (`id`),
-  INDEX `idx_session_id` (`session_id`),
+  UNIQUE INDEX `uniq_observe_session_id` (`session_id`),
   INDEX `idx_uid` (`uid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='观察会话日志表';
 

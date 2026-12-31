@@ -235,11 +235,6 @@ blackboard 不进入 `trimmed_context`，而是由 `utils/blackboard.py` 单独�
     "role": "user",
     "type": "input",
     "content": "用户补充输入"
-  },
-  {
-    "role": "assistant",
-    "type": "document",
-    "content": "重建历史时生成的文档内容"
   }
 ]
 ```
@@ -302,7 +297,7 @@ blackboard 是完整 history 的第一个元素，保存 explore 类动作选中
 | `recent_generated_images` | `generate_and_execute` | `images` |
 | `selected_images` | `select_images` / 用户上传图片 | `images`（每项为 `{"path", "reason"}`） |
 
-`recent_generated_images` 区域保存最近一次代码执行生成的图片列表（只收集本地 `tmp_imgs` 图片并统一存为文件名，如 `xxx.png`；外部 http 图片不会被收集）：每次 `generate_and_execute` 执行完成后**覆盖更新**，会经 `blackboard_to_text` 渲染进 `## Blackboard` 提示词段喂给 LLM，前端 Blackboard 弹窗也从该区域读取展示。新写入一律使用键名 `recent_generated_images`；读取时兼容历史持久化数据中的旧拼写键 `rencent_generated_images`（以及更早的 `images`）作为回退，避免旧历史中已生成的图片丢失。
+`recent_generated_images` 区域保存最近一次代码执行生成的图片列表（只收集本地 `tmp_imgs` 图片并统一存为文件名，如 `xxx.png`；外部 http 图片不会被收集）：每次 `generate_and_execute` 执行完成后**覆盖更新**，会经 `blackboard_to_text` 渲染进 `## Blackboard` 提示词段喂给 LLM，前端 Blackboard 弹窗也从该区域读取展示。写入与读取一律使用键名 `recent_generated_images`。
 
 `selected_images` 区域由 `select_images` action 写入，每项为 `{"path": "...", "reason": "..."}`：`path` 是本地 `tmp_imgs` 文件名或完整 `http(s)` 图片链接，`reason` 是一句话选中原因。每次 `select_images` 执行后**整体覆盖**该区域；`images: []` 会清空。用户上传的图片不通过 `select_images`，而是在请求摄取时**追加合并**进该区域（`reason` 为 `"user uploaded image"`，按 `path` 去重，不覆盖已有项）。该区域同样会渲染进 `## Blackboard`，并且其中的图片会排在上一次代码执行生成的 `images` 之后提交给支持多模态的模型。
 
@@ -345,8 +340,8 @@ blackboard 由 `utils/blackboard.py` 维护：
 | 字段 | 说明 |
 | --- | --- |
 | `role` | `user`、`assistant` 或 `system`（仅 blackboard） |
-| `type` | 条目类型：`question` / `choice` / `response` / `input` / `think` / `action_decision` / `act` / `observe` / `document` / `blackboard` |
-| `content` | `think`、`action_decision`、`observe`、用户输入和 `document` 的载荷 |
+| `type` | 条目类型：`question` / `choice` / `response` / `input` / `think` / `action_decision` / `act` / `observe` / `blackboard` |
+| `content` | `think`、`action_decision`、`observe` 和用户输入的载荷 |
 | `regions` | 仅 `type:"blackboard"` 使用，包含 `schema` / `functions` / `knowledge` / `mcp` / `recent_generated_images` / `selected_images` 六个区域 |
 | `action` | 仅 `type:"act"` 使用，表示具体动作名 |
 | `text` | 前端交互类动作的展示文本 |
@@ -595,7 +590,7 @@ LLM 输出的 JSON 对象，支持单 action 或多 action。Explore 类（explo
 
 交互状态标记只存在于该 action 的 SSE `done` 事件的 `result` 里（`needs_user_input` / `paused` / `completed`），用于驱动前端交互循环，**不写入历史条目**；标记与 action 的对应关系见 [`sse_event_flow.md`](sse_event_flow.md) 的「用户交互类」小节。
 
-> 实时流程中，前端交互类动作通常只出现在 `action_decision.content` 里（带 `action` 与 `text`），不一定单独产生 `type:"act"` 条目；**从日志重建历史时不会为这类动作补出 `act` 条目，也不会补任何状态标记**。`data_access/observe_log.py` 的 `reconstruct_conversation_history()` 在 `conversation_history` 非空时直接返回它；仅当其为空时，`_rebuild_from_operations()` 才会从 `session_operation_log` 恢复（best-effort）一条 `{"role":"user","type":"question"}` 记录，以及 `api_endpoint == "/api/generate-document/stream/"` 的操作对应的 `{"role":"assistant","type":"document"}` 条目——其余阶段（含前端交互动作）的上下文不再从操作日志恢复。
+> 实时流程中，前端交互类动作通常只出现在 `action_decision.content` 里（带 `action` 与 `text`），不一定单独产生 `type:"act"` 条目；**从日志重建历史时不会为这类动作补出 `act` 条目，也不会补任何状态标记**。`reconstruct_conversation_history()` 只返回已持久化的 `conversation_history`，不再从操作日志重建。
 >
 > `FRONTEND_ACTIONS` 定义在 `utils/front_utils.py`（`utils/context_trim.py` 引入复用），只含 `ask_question` / `ask_choice` / `summary_and_pause` / `attempt_completion`（**不含** `generate_document`），用途是历史裁剪分类与 `history_to_text` 渲染，与历史重建无关。
 
@@ -606,16 +601,6 @@ LLM 输出的 JSON 对象，格式为 `{"description": "...", "todo": [...]}`。
 ```json
 {"role":"assistant","type":"observe","content":{"description":"...","todo":["..."]}}
 ```
-
-## document
-
-该条目**只在从操作日志重建历史时产生**（`data_access/observe_log.py` 的 `_rebuild_from_operations()`），对应 `session_operation_log` 中 `api_endpoint == "/api/generate-document/stream/"` 的操作：
-
-```json
-{"role":"assistant","type":"document","content":"Document generated: {title}, {N} parts"}
-```
-
-> 注意：该条目的 `content` 取自操作记录的 `msg` 字段（形如 `Document generated: {title}, {N} parts` 的**一行摘要**），**不是**完整 markdown 正文——完整正文落在操作日志的 `ans` 字段，且落库时截断到 5000 字。实时流式生成（`/api/generate-document/*` 各流）不会写入 `type:"document"` 条目：文档正文随终态 `done` 事件的 `conversation_history` 或经 act 的 `generate_document` action 路径进入历史（见 [`sse_event_flow.md`](sse_event_flow.md)）。因此从日志重建出的 `document` 条目只提供该次文档生成的摘要，并不携带完整文档内容。
 
 ## 上下文渲染
 

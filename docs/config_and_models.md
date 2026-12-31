@@ -139,8 +139,8 @@ enable_sandbox_log: true       # 写沙箱审计日志到 sandbox_audit.log（�
 - **检查粒度**：仅在**调用 LLM 的接口**入口检查**一次**（`enable_llm_log` 为 false 时直接放行）。同一次 API 请求内部的多次 LLM 调用/重试**不再检查**，但仍照常计入 `llm_log`、算进这 24 小时的总量。
 - **生效范围**：仅这些接口被拦截（前缀匹配）：`/api/think/stream/`、`/api/action/stream/`、`/api/act/stream/`、`/api/observe/stream/`、`/api/generate-and-execute/stream/`、`/api/plain-chat/stream/`、`/api/generate-document/stream/`（含 `/unified/`、`/from-yaml/`）、`/api/generate-document/generate-yaml-outline/`、`/upload-txt/`。不调用 LLM 的接口（`exe-sql`、`db-*`、`finalize`、`yaml-to-prompt`、注释管理等）完全不受影响。
 - **超限响应**：`HTTP 429`，响应体 `{"error": "...", "code": "llm_token_limit"}`，在 SSE 开始之前返回。前端把该错误当作 interrupt 处理（暂停当前轮，展示报错，可 Continue），不会终止会话。
-- **限额维护**：`user_profile.token_limit`（`INT NULL`）为每用户值，`NULL`＝用 config 默认，`0`＝不限；admin 经 `PATCH /api/admin/users/{uid}` 或 `POST /api/admin/users/` 设置，用户本人在 `/api/profile/` 只能查看（`token_limit_effective`）。该列由启动迁移自动补建（`data_access/user_profile_db.py`）。
-- **性能**：`llm_log.created_at` 建索引（`ix_llm_log_created_at`）；已有表在启动时自动 `ALTER TABLE ADD INDEX`（`metadata.create_all` 不会改动已存在的表）。
+- **限额维护**：`user_profile.token_limit`（`INT NULL`）为每用户值，`NULL`＝用 config 默认，`0`＝不限；admin 经 `PATCH /api/admin/users/{uid}` 或 `POST /api/admin/users/` 设置，用户本人在 `/api/profile/` 只能查看（`token_limit_effective`）。
+- **性能**：`llm_log.created_at` 由模型声明 `index=True`（索引名 `ix_llm_log_created_at`），新建库时由 `create_all` 创建。
 - **边界**：查询失败/系统库不可用时 fail-open（放行）；日志在调用结束后才写入，因此并发或边界请求可能略微超出阈值；依赖 `enable_llm_log=true`。
 
 **DSN 格式**: `mysql+pymysql://用户名:密码@主机:端口/数据库名`
@@ -496,6 +496,8 @@ created_at           DATETIME
 updated_at           DATETIME
 ```
 
+> `session_id` 上有唯一索引 `uniq_observe_session_id`（模型 / `init.sql` 均声明）：think/action/act/observe 各阶段按「INSERT，遇重复键则按归属 UPDATE」写入同一行，该唯一索引是并发去重的唯一保障。
+
 ### report_generation_log — 文档生成日志
 
 ```sql
@@ -511,7 +513,7 @@ created_at  DATETIME
 
 ### llm_log — LLM 调用日志
 
-每次 LLM 调用一行，由 `data_access/llm_log.py` 写入（开关 `enable_llm_log`）。覆盖 `call_llm`/流式 `call_llm_stream*`（think/action/act/observe/文档生成等全部走此层）以及沙箱内的 LLM 代理调用。该表同时是 **LLM token 限额**（`enable_llm_token_limit`）与**用户/游客 token 用量展示**的统计来源；`created_at` 建有索引 `ix_llm_log_created_at`（已有表在启动时自动补建），用于滚动窗口 `SUM(total_tokens)` 查询。
+每次 LLM 调用一行，由 `data_access/llm_log.py` 写入（开关 `enable_llm_log`）。覆盖 `call_llm`/流式 `call_llm_stream*`（think/action/act/observe/文档生成等全部走此层）以及沙箱内的 LLM 代理调用。该表同时是 **LLM token 限额**（`enable_llm_token_limit`）与**用户/游客 token 用量展示**的统计来源；`created_at` 建有索引 `ix_llm_log_created_at`（模型 `index=True`），用于滚动窗口 `SUM(total_tokens)` 查询。
 
 ```sql
 id                INT AUTO_INCREMENT PRIMARY KEY

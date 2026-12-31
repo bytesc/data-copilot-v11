@@ -1,7 +1,7 @@
 import json
 from datetime import datetime
 from sqlalchemy import (
-    Table, Column, Integer, String, DateTime, MetaData,
+    Table, Column, Integer, String, DateTime, Index, MetaData,
     insert, select, update, desc, or_
 )
 from sqlalchemy.dialects.mysql import LONGTEXT, TINYINT
@@ -10,7 +10,6 @@ from sqlalchemy.exc import IntegrityError
 from data_access.sys_db_conn import sys_engine
 from data_access.session_log import session_operation_log
 from utils.request_context import get_current_is_admin, get_current_uid
-from utils.db_schema import ensure_column, drop_column_if_exists, ensure_unique_index
 
 
 metadata = MetaData()
@@ -31,28 +30,16 @@ observe_session_log = Table(
 
 
 # The per-session row is written with an "INSERT, and on duplicate update the
-# owner's row" pattern backed by a UNIQUE index on ``session_id`` (installed by
-# ``create_observe_log_tables`` via ``ensure_unique_index``), so concurrent phase
-# writes (think/action/act/observe) cannot create duplicate session rows and no
-# process-wide lock is needed. A duplicate-key error is the "row already exists"
-# signal, resolved with an owner-checked UPDATE.
-_SESSION_ID_UNIQUE_INDEX = "uniq_observe_session_id"
+# owner's row" pattern backed by the UNIQUE index on ``session_id`` declared
+# below, so concurrent phase writes (think/action/act/observe) cannot create
+# duplicate session rows and no process-wide lock is needed. A duplicate-key
+# error is the "row already exists" signal, resolved with an owner-checked
+# UPDATE.
+Index("uniq_observe_session_id", observe_session_log.c.session_id, unique=True)
 
 
 def create_observe_log_tables():
     metadata.create_all(sys_engine)
-    ensure_column(sys_engine, "observe_session_log", "uid", "VARCHAR(36) COMMENT 'owner uid' AFTER session_id")
-    ensure_column(sys_engine, "observe_session_log", "question", "LONGTEXT COMMENT 'question'")
-    ensure_column(sys_engine, "observe_session_log", "conversation_history", "LONGTEXT COMMENT 'conversation history' AFTER status")
-    ensure_column(sys_engine, "observe_session_log", "trimmed_context", "LONGTEXT COMMENT 'trimmed context for LLM' AFTER conversation_history")
-    ensure_column(sys_engine, "observe_session_log", "deleted", "TINYINT NOT NULL DEFAULT 0 COMMENT 'deleted flag' AFTER trimmed_context")
-    # Drop the legacy character-length token estimate; real usage lives in llm_log.
-    drop_column_if_exists(sys_engine, "observe_session_log", "total_tokens")
-    # One row per session_id; the sole concurrency guard for the phase writers
-    # below (replaces the old process-wide lock).
-    ensure_unique_index(
-        sys_engine, "observe_session_log", _SESSION_ID_UNIQUE_INDEX, "session_id"
-    )
 
 
 def _owner_matches(existing_uid, current_uid) -> bool:
@@ -319,8 +306,6 @@ def reconstruct_conversation_history(session_id, owner_uid=None):
                 history = json.loads(history_json) or []
             else:
                 history = []
-            if not history:
-                history = _rebuild_from_operations(conn, session_id, question)
 
         return {
             "session_id": session_id,
@@ -333,33 +318,3 @@ def reconstruct_conversation_history(session_id, owner_uid=None):
     except Exception as e:
         print(f"重建会话历史失败: {e}")
         return None
-
-
-def _rebuild_from_operations(conn, session_id, question):
-    """Best-effort history rebuild from operation logs.
-
-    Used only when ``observe_session_log.conversation_history`` is empty. The
-    per-cycle log has been removed, so only document-generation operations can
-    be recovered here; richer phase context is no longer available from the
-    database and must come from the persisted conversation history instead.
-    """
-    ops = conn.execute(
-        select(session_operation_log)
-        .where(session_operation_log.c.session_id == session_id)
-        .order_by(session_operation_log.c.created_at)
-    ).fetchall()
-
-    history = []
-    if question:
-        history.append({"role": "user", "type": "question", "content": question})
-
-    for op in ops:
-        opd = dict(op._mapping)
-        if opd.get("api_endpoint") == "/api/generate-document/stream/":
-            history.append({
-                "role": "assistant",
-                "type": "document",
-                "content": opd.get("msg", ""),
-            })
-
-    return history
