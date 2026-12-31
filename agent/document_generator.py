@@ -281,13 +281,29 @@ def _extract_image_urls(text: str) -> Set[str]:
 # (matches the image-input cap; anything larger cannot render usefully anyway).
 MAX_IMAGE_DOWNLOAD_BYTES = 20 * 1024 * 1024
 
+# Local image directory and its resolved path. A document's markdown may be
+# client-supplied (e.g. /api/generate-document/finalize/) or model-generated, so a
+# ``tmp_imgs/...`` reference is treated as untrusted: only a plain file name is
+# accepted and the resolved path must stay inside this directory. Without this a
+# crafted URL such as ``tmp_imgs/..\\..\\secret.png`` (a backslash escapes the
+# ``[^\s/]`` name class on Windows) could read an arbitrary image file from
+# outside tmp_imgs via / os.path.join.
+_LOCAL_IMAGE_DIR = "tmp_imgs"
+_LOCAL_IMAGE_DIR_REAL = os.path.realpath(_LOCAL_IMAGE_DIR)
+
 
 def _download_image_bytes(url: str) -> bytes:
-    static_folder = "tmp_imgs"
-    local_match = re.search(rf'{re.escape(static_folder)}/([^\s/]+\.(?:png|jpg|jpeg|gif|bmp|webp))', url, re.IGNORECASE)
+    local_match = re.search(rf'{re.escape(_LOCAL_IMAGE_DIR)}/([^\s/]+\.(?:png|jpg|jpeg|gif|bmp|webp))', url, re.IGNORECASE)
     if local_match:
-        local_path = os.path.join(static_folder, local_match.group(1))
-        if os.path.isfile(local_path):
+        # Reduce to the base file name (normalising both separators so a Windows
+        # backslash cannot smuggle a path), then confirm the resolved path is
+        # still inside tmp_imgs (defence in depth, mirroring main.read_static_file).
+        name = os.path.basename(local_match.group(1).replace("\\", "/"))
+        local_path = os.path.realpath(os.path.join(_LOCAL_IMAGE_DIR, name))
+        inside = local_path == _LOCAL_IMAGE_DIR_REAL or local_path.startswith(
+            _LOCAL_IMAGE_DIR_REAL + os.sep
+        )
+        if inside and os.path.isfile(local_path):
             with open(local_path, "rb") as f:
                 return f.read()
     # Remote image: SSRF-guarded (private/loopback/link-local hosts refused and
