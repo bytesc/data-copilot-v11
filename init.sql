@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS `brief_info` (
 CREATE TABLE IF NOT EXISTS `user_profile` (
   `uid` VARCHAR(36) NOT NULL COMMENT '全局用户ID(与auth库auth_user.uid同值)',
   `display_name` VARCHAR(64) COMMENT '显示名',
-  `description` VARCHAR(512) COMMENT '描述',
+  `description` LONGTEXT COMMENT '描述',
   `gender` VARCHAR(16) COMMENT '性别',
   `birthday` VARCHAR(32) COMMENT '生日',
   `avatar` VARCHAR(512) COMMENT '头像URL',

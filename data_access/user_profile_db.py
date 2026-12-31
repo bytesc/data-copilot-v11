@@ -20,6 +20,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.dialects.mysql import LONGTEXT
 
 from data_access.sys_db_conn import sys_engine
 from utils.db_schema import ensure_column
@@ -30,8 +31,11 @@ user_profile = Table(
     "user_profile", metadata,
     Column("uid", String(36), primary_key=True,
            comment="全局用户ID(与auth库auth_user.uid同值)"),
+    # ``description`` is stored at ARBITRARY length (LONGTEXT): an overlong value
+    # is stored instead of failing the write (MySQL strict mode rejects an
+    # overlong VARCHAR with a DataError, which surfaced as a 500).
     Column("display_name", String(64), comment="显示名"),
-    Column("description", String(512), comment="描述"),
+    Column("description", LONGTEXT, comment="描述"),
     Column("gender", String(16), comment="性别"),
     Column("birthday", String(32), comment="生日"),
     Column("avatar", String(512), comment="头像URL"),
